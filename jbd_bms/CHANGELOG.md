@@ -1,5 +1,8 @@
 # JBD BMS MQTT HA Addon - Changelog
 
+## [2.1.0]
+- Adaugă `up_read`: telemetrie UP16S015 și subset de parametri prin cereri 0x78 fixate, cu CRC verificat și MQTT Discovery. Fără 0x79.
+
 ## [2.0.1]
 - Elimină spațiile de la capetele căilor portului serial din configurare.
 
