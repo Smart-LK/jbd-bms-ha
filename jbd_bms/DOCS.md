@@ -1,0 +1,39 @@
+# JBD BMS MQTT — diagnostic cablat pe HAOS
+
+## Telemetrie și parametri în HA (2.1.0)
+
+Pentru UP16S015 cu **9 celule**, RS485-2 la **19200 8N1**, adresa de fir `0x01`, setează portul USB și datele Mosquitto, apoi:
+
+```yaml
+mode: up_read
+baud_rate: 19200
+publish_interval: 10
+read_parameters: true
+```
+
+Oprește JBD Tools și orice alt poller extern înainte de pornire. `up_read` transmite numai patru cereri `0x78` dintr-o listă fixă. Telemetria este citită la fiecare ciclu; cu `read_parameters: true`, cele trei blocuri de parametri sunt citite la pornire, apoi aproximativ la fiecare cinci minute. Sunt publicate în MQTT Discovery tensiunea pachetului, SoC, capacitățile, ciclurile, celulele și un subset de parametri validați (praguri de supratensiune pe celulă, praguri de balans, capacități). Curentul rămâne brut pentru diagnostic până când conversia este verificată la zero și în încărcare. Cadrele cu adresă, interval, lungime sau CRC greșit nu produc date noi.
+
+Nu există comenzi MQTT de scriere, acces arbitrar la registre sau transmisii `0x79`. Confirmările observate în ES-UP nu sunt suficiente pentru a garanta că un singur parametru se schimbă; o scriere a capacității nominale a coincis cu schimbarea capacității maxime raportate. Modurile pasive de mai jos rămân disponibile și nu transmit nimic pe serial.
+
+## Prima probă pe Dell Wyse
+
+1. În HAOS, adaugă `https://github.com/Smart-LK/jbd-bms-ha#arena/6dd5d447-jbd-bms-ha` în **Settings → Add-ons → Add-on Store → ⋮ → Repositories**. Sufixul `#arena/...` selectează ramura publicată; URL-ul fără sufix folosește ramura implicită. Oprește vechiul add-on local ca să eliberezi portul, apoi instalează 2.1.0 din acest depozit. Dacă HA afișează deja 7.1.0, 2.1.0 nu va fi oferită ca upgrade. Salvează setările înainte de dezinstalare/reinstalare.
+2. Conectează adaptorul USB–RS485 confirmat la **RS485-2**, verificând A2/B2/GNDB după pinout-ul plăcii, nu după eticheta carcasei sau un pinout de RS232. În **Settings → System → Hardware**, identifică adaptorul. Setează `serial_port_by_id: /dev/serial/by-id/...` dacă există; altfel setează `serial_port` la dispozitivul real. Oprește orice alt program care folosește același adaptor.
+3. Selectează `mode: capture`, `baud_rate: 19200`, `capture_seconds: 60`. Dezactivează **Watchdog** și **Start on boot** pentru proba manuală. Pornește add-on-ul, apoi copiază logul din fila **Log**, inclusiv eventualele erori. Captura se termină singură și nu cere MQTT. Liniile `RX` au timpul UTC al citirii blocului; o linie nu reprezintă neapărat un cadru. Dacă logul se trunchiază, repetă cu o durată mai mică.
+4. Dacă nu apare trafic, nu concluziona că portul nu funcționează: poate fi inactiv fără master. Verifică adaptorul și cablarea, apoi repetă separat la **9600 8N1**: rezumatul atașat indică read/write cu JBD-TOOLS-R pe RJ45-ul din mijloc la 9600, în timp ce cererea și logul istoric indică 19200 pentru captura pasivă. Notează modelul, firmware-ul, mufa și DIP-urile pentru fiecare probă.
+
+`mode: mqtt_diagnostic` este opțional și cere acces la brokerul Mosquitto. Completează datele MQTT în Configuration. Nu folosi parola implicită din versiunile vechi; dacă a fost reală, schimb-o. Discovery creează entități de diagnostic, nu telemetrie de baterie. Opțiunile `poll_interval` și `num_cells` nu mai sunt folosite.
+
+## Ce am găsit și cum continuăm
+
+| Referință | Ce merită folosit |
+|---|---|
+| [rafe-walker/jbd-up](https://github.com/rafe-walker/jbd-up) | Candidatul cel mai apropiat de Wyse/HAOS: Python, RS485, MQTT și sniff. Recomandă **RS485-1** pentru polling; pentru **RS485-2** recomandă RX pasiv la 19200 și descrie `0x45` drept trafic inter-pack, nu dovadă de broadcast complet. Nu este confirmat aici pe UP16S015-K V1.3. |
+| [jbd-up-bms-nodered](https://github.com/R-j-walker/jbd-up-bms-nodered) | Referință de protocol UP `0x78`/`0x79` pentru alte baterii UP16S și HA prin MQTT; nu justifică reutilizarea registrilor sau a comenzilor de scriere pe placa noastră. |
+| [smaksimowicz/esphome-jbd-bms](https://github.com/smaksimowicz/esphome-jbd-bms) | Referință cablată RS485 pentru UP16S010 și mai multe pack-uri, dar presupune un ESP și nu confirmă compatibilitatea cu UP16S015-K. |
+
+Căutarea pe GitLab și în Home Assistant Community nu a identificat o integrare verificată pentru **UP16S015-K V1.3 pe RS485-2 la 19200**. Changelog-ul vechi descrie un driver `DD/A5/77`, dar sursa disponibilă în checkout ascultă doar `0x45` în add-on. Scripturile istorice `jbd_listen.py` și `jbd_scan.py` sunt în afara imaginii; **`jbd_scan.py` transmite**, deci nu îl folosi la captura pasivă.
+
+**Ordinea testelor:** (1) captură fără JBD Tools, cu valorile afișate de BMS notate la același moment; (2) captură cu un adaptor de monitorizare RX separat și JBD Tools ca unic master, mai întâi citire live, apoi citire parametri; (3) identifică cererile/răspunsurile, lungimile și CRC-ul, apoi validează offset-urile/unitățile pe mai multe valori înainte de a publica telemetrie; (4) numai după validare și backup, testează pe banc un parametru necritic, cu citire înainte/după și restaurare verificată. Nu modifica protecții, MOS, calibrare sau limite pe bateria în exploatare pentru a deduce protocolul. Logul RS485 vede ambele sensuri pe pereche, dar nu etichetează emițătorul; notează momentul fiecărei acțiuni în JBD Tools.
+
+Dacă RS485-2 nu oferă telemetria necesară, următoarea opțiune este **UART-ul modulului Bluetooth**. Confirmă pinout-ul, nivelul logic și formatul cadrelor înainte de înlocuirea modulului. Nu conecta RS485 sau RS232 direct la UART TTL și nu presupune că portul vorbește `DD/A5/77` până nu ai o captură.
