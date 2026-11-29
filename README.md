@@ -1,174 +1,26 @@
-# JBD BMS MQTT — Home Assistant Addon
+# JBD BMS MQTT — diagnostic cablat pe HAOS
 
-Addon Home Assistant pentru citirea datelor de la un BMS JBD via RS485 și publicarea lor în MQTT cu auto-discovery complet.
+Versiunea **2.0.0** ascultă RS485 fără să transmită. Capturează octeți sau publică prin MQTT numai cadre brute `0x45` de 10 octeți cu CRC Modbus valid. Nu publică tensiuni, curent, SoC sau comenzi MOS: codul disponibil nu demonstrează decodarea acestora pe RS485-2. Nici adresa unui cadru `0x45` nu dovedește prezența unui acumulator la acea adresă.
 
----
+## Prima probă pe Dell Wyse
 
-## Hardware testat
+1. În HAOS, adaugă `https://github.com/Smart-LK/jbd-bms-ha#arena/6dd5d447-jbd-bms-ha` în **Settings → Add-ons → Add-on Store → ⋮ → Repositories**. Sufixul `#arena/...` selectează ramura publicată; URL-ul fără sufix folosește ramura implicită. Oprește vechiul add-on local ca să eliberezi portul, apoi instalează 2.0.0 din acest depozit. Dacă HA afișează deja 7.1.0, 2.0.0 nu va fi oferită ca upgrade. Salvează setările înainte de dezinstalare/reinstalare.
+2. Conectează adaptorul USB–RS485 confirmat la **RS485-2**, verificând A2/B2/GNDB după pinout-ul plăcii, nu după eticheta carcasei sau un pinout de RS232. În **Settings → System → Hardware**, identifică adaptorul. Setează `serial_port_by_id: /dev/serial/by-id/...` dacă există; altfel setează `serial_port` la dispozitivul real. Oprește orice alt program care folosește același adaptor.
+3. Selectează `mode: capture`, `baud_rate: 19200`, `capture_seconds: 60`. Dezactivează **Watchdog** și **Start on boot** pentru proba manuală. Pornește add-on-ul, apoi copiază logul din fila **Log**, inclusiv eventualele erori. Captura se termină singură și nu cere MQTT. Liniile `RX` au timpul UTC al citirii blocului; o linie nu reprezintă neapărat un cadru. Dacă logul se trunchiază, repetă cu o durată mai mică.
+4. Dacă nu apare trafic, nu concluziona că portul nu funcționează: poate fi inactiv fără master. Verifică adaptorul și cablarea, apoi repetă separat la **9600 8N1**: rezumatul atașat indică read/write cu JBD-TOOLS-R pe RJ45-ul din mijloc la 9600, în timp ce cererea și logul istoric indică 19200 pentru captura pasivă. Notează modelul, firmware-ul, mufa și DIP-urile pentru fiecare probă.
 
-| Componentă | Model |
-|------------|-------|
-| BMS | JBD SP15S001 (protocol 0x78 broadcast) |
-| Acumulator | 9S3P LiFePO4 |
-| Interfață BMS | Port RJ45 (etichetat „RS232" pe carcasă) |
-| Pinii utilizați | Pin 7 = RS485 A (Data+), Pin 8 = RS485 B (Data-) |
-| Adaptor serial | RS485-USB cu FTDI FT232R (recomandat — serial number unic) |
-| Alternativ | RS485-USB cu CH340 (fără serial number unic — nu suportă `by-id`) |
+`mode: mqtt_diagnostic` este opțional și cere acces la brokerul Mosquitto. Completează datele MQTT în Configuration. Nu folosi parola implicită din versiunile vechi; dacă a fost reală, schimb-o. Discovery creează entități de diagnostic, nu telemetrie de baterie. Opțiunile `poll_interval` și `num_cells` nu mai sunt folosite.
 
----
+## Ce am găsit și cum continuăm
 
-## Schema de conectare BMS → HA
+| Referință | Ce merită folosit |
+|---|---|
+| [rafe-walker/jbd-up](https://github.com/rafe-walker/jbd-up) | Candidatul cel mai apropiat de Wyse/HAOS: Python, RS485, MQTT și sniff. Recomandă **RS485-1** pentru polling; pentru **RS485-2** recomandă RX pasiv la 19200 și descrie `0x45` drept trafic inter-pack, nu dovadă de broadcast complet. Nu este confirmat aici pe UP16S015-K V1.3. |
+| [jbd-up-bms-nodered](https://github.com/R-j-walker/jbd-up-bms-nodered) | Referință de protocol UP `0x78`/`0x79` pentru alte baterii UP16S și HA prin MQTT; nu justifică reutilizarea registrilor sau a comenzilor de scriere pe placa noastră. |
+| [smaksimowicz/esphome-jbd-bms](https://github.com/smaksimowicz/esphome-jbd-bms) | Referință cablată RS485 pentru UP16S010 și mai multe pack-uri, dar presupune un ESP și nu confirmă compatibilitatea cu UP16S015-K. |
 
-```
-┌──────────────────────────────────────────────────────────┐
-│                   BMS JBD SP15S001                       │
-│                                                          │
-│   Port RJ45 (etichetat "RS232" pe carcasă)              │
-│   ┌─────────────────────────┐                            │
-│   │ Pin 1..6  (neutilizați) │                            │
-│   │ Pin 7  RS485 A (Data+)  │────────────────┐           │
-│   │ Pin 8  RS485 B (Data-)  │──────────────┐ │           │
-│   └─────────────────────────┘              │ │           │
-└────────────────────────────────────────────│─│───────────┘
-                                             │ │
-                                             │ │
-┌────────────────────────────────────────────│─│───────────┐
-│   Adaptor RS485-USB (FTDI FT232R)          │ │           │
-│   ┌──────────────┐                         │ │           │
-│   │ B  (Data-)   │─────────────────────────┘ │           │
-│   │ A  (Data+)   │───────────────────────────┘           │
-│   │ GND          │──── GND comun (dacă necesar)          │
-│   │ USB          │                                        │
-│   └──────────────┘                                        │
-└───────────────────────────────────────────────────────────┘
-          │
-          │ USB
-          ▼
-┌──────────────────────────────────────────────────────────┐
-│   Home Assistant OS (Dell Wyse 5070)                     │
-│   /dev/serial/by-id/                                     │
-│   usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0           │
-│                                                          │
-│   ┌─────────────────────────────────────────────┐        │
-│   │  Addon: JBD BMS MQTT                        │        │
-│   │  Protocol: 0x78 broadcast, 19200bps 8N1     │        │
-│   │  Poll: 30s                                  │        │
-│   └─────────────────────┬───────────────────────┘        │
-│                         │ MQTT                           │
-│   ┌─────────────────────▼───────────────────────┐        │
-│   │  Broker: core-mosquitto                      │        │
-│   │  Topic: jbd_bms/state                       │        │
-│   └─────────────────────┬───────────────────────┘        │
-│                         │                                │
-│   ┌─────────────────────▼───────────────────────┐        │
-│   │  Home Assistant                              │        │
-│   │  Auto-discovery → Entități HA               │        │
-│   └─────────────────────────────────────────────┘        │
-└──────────────────────────────────────────────────────────┘
-```
+Căutarea pe GitLab și în Home Assistant Community nu a identificat o integrare verificată pentru **UP16S015-K V1.3 pe RS485-2 la 19200**. Changelog-ul vechi descrie un driver `DD/A5/77`, dar sursa disponibilă în checkout ascultă doar `0x45` în add-on. Scripturile istorice `jbd_listen.py` și `jbd_scan.py` sunt în afara imaginii; **`jbd_scan.py` transmite**, deci nu îl folosi la captura pasivă.
 
-### Pinout RJ45 BMS JBD
+**Ordinea testelor:** (1) captură fără JBD Tools, cu valorile afișate de BMS notate la același moment; (2) captură cu un adaptor de monitorizare RX separat și JBD Tools ca unic master, mai întâi citire live, apoi citire parametri; (3) identifică cererile/răspunsurile, lungimile și CRC-ul, apoi validează offset-urile/unitățile pe mai multe valori înainte de a publica telemetrie; (4) numai după validare și backup, testează pe banc un parametru necritic, cu citire înainte/după și restaurare verificată. Nu modifica protecții, MOS, calibrare sau limite pe bateria în exploatare pentru a deduce protocolul. Logul RS485 vede ambele sensuri pe pereche, dar nu etichetează emițătorul; notează momentul fiecărei acțiuni în JBD Tools.
 
-| Pin RJ45 | Semnal | Conectare |
-|----------|--------|-----------|
-| 1..6 | Neutilizați | — |
-| **7** | **RS485 A (Data+)** | → **A** adaptor RS485-USB |
-| **8** | **RS485 B (Data-)** | → **B** adaptor RS485-USB |
-
-> **Notă:** Portul este etichetat „RS232" pe carcasa BMS-ului, dar pinii 7-8 transportă semnal RS485 diferențial (half-duplex). Este necesar un adaptor **RS485-USB**, nu un simplu adaptor UART/TTL.
-
-> **FTDI vs CH340:** Adaptoarele RS485-USB cu cip FTDI au serial number unic și sunt identificabile stabil prin `/dev/serial/by-id/`. Adaptoarele cu CH340 nu au serial number unic — la reboot pot schimba numărul (`ttyUSB0` ↔ `ttyUSB1`).
-
----
-
-## Instalare în Home Assistant
-
-### 1. Adaugă repository-ul
-Settings → Add-ons → Add-on Store → ⋮ → Repositories → adaugă:
-```
-https://github.com/Smart-LK/jbd-bms-ha
-```
-
-### 2. Instalează addon-ul
-Refresh → apare **JBD BMS MQTT** → Install → Rebuild dacă e necesar
-
-### 3. Configurare
-Înainte de pornire, mergi la tab-ul **Configuration** și setează:
-
-| Câmp | Descriere | Valoare implicită |
-|------|-----------|-------------------|
-| `serial_port` | Port fallback (dacă `by-id` e gol) | `/dev/ttyUSB0` |
-| `serial_port_by_id` | **Recomandat** — nume stabil din `/dev/serial/by-id/` | *(gol)* |
-| `baud_rate` | Viteză comunicație | `19200` |
-| `poll_interval` | Interval citire în secunde | `30` |
-| `num_cells` | Număr celule BMS | `9` |
-| `mqtt_host` | Broker MQTT | `core-mosquitto` |
-| `mqtt_port` | Port broker MQTT | `1883` |
-| `mqtt_user` | User MQTT | `mqtt_local` |
-| `mqtt_password` | Parolă MQTT | — |
-| `mqtt_prefix` | Prefix topic MQTT | `jbd_bms` |
-| `device_name` | Nume dispozitiv în HA | `Acumulator JBD` |
-| `device_id` | ID unic dispozitiv | `jbd_bms_vidra` |
-| `log_level` | Nivel logare | `INFO` |
-
-### 4. Identificare port serial (recomandat)
-
-Din **SSH terminal HA**:
-```bash
-ls /dev/serial/by-id/
-```
-
-Exemplu output:
-```
-usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0
-usb-1a86_USB_Serial-if00-port0
-```
-
-Copiezi numele FTDI-ului în câmpul `serial_port_by_id`.
-
----
-
-## Entități publicate în Home Assistant
-
-### Senzori
-| Entitate | Unitate | Descriere |
-|----------|---------|-----------| 
-| BMS Tensiune Pack | V | Tensiunea totală a pack-ului |
-| BMS Curent | A | Curent (+ = descărcare, - = încărcare) |
-| BMS SoC | % | State of Charge |
-| BMS SoH | % | State of Health |
-| BMS Putere | W | Putere instantanee |
-| BMS Cicluri | — | Număr cicluri complete |
-| BMS Capacitate Rămasă | Ah | Capacitate disponibilă |
-| BMS Capacitate Totală | Ah | Capacitate totală curentă |
-| BMS Temp MOS | °C | Temperatura tranzistoarelor MOS |
-| BMS Temp Ambient | °C | Temperatura ambientală BMS |
-| BMS Temp T1/T2/T3 | °C | Temperaturi celule |
-| BMS Celula Min | mV | Tensiunea minimă pe celulă |
-| BMS Celula Max | mV | Tensiunea maximă pe celulă |
-| BMS Delta Celule | mV | Diferența max-min între celule |
-| BMS Celula 1..9 | mV | Tensiune individuală fiecare celulă |
-
-### Switch-uri (control MOS)
-| Entitate | Descriere |
-|----------|-----------|
-| BMS Charge MOS | Activare/dezactivare încărcare |
-| BMS Discharge MOS | Activare/dezactivare descărcare |
-
-> **Prerequisit control MOS:** Comutatoarele funcționează doar dacă BMS-ul suportă comanda `DD A5 E1`. Verifică în Log tab că răspunsul MOS e confirmat.
-
----
-
-## Protocol comunicație
-
-- **Protocol citire:** JBD 0x78 broadcast request → răspuns cu date complete pack
-- **Protocol scriere MOS:** DD A5 write (comanda `0x5A 0xE1`)
-- **Interfață fizică:** RS485 half-duplex
-- **Viteză:** 19200 bps, 8N1, fără flow control
-- **Request principal:** `01 78 10 00 10 A0 00 00 7F B2`
-
----
-
-## Changelog
-
-Vezi [CHANGELOG.md](CHANGELOG.md)
+Dacă RS485-2 nu oferă telemetria necesară, următoarea opțiune este **UART-ul modulului Bluetooth**. Confirmă pinout-ul, nivelul logic și formatul cadrelor înainte de înlocuirea modulului. Nu conecta RS485 sau RS232 direct la UART TTL și nu presupune că portul vorbește `DD/A5/77` până nu ai o captură.

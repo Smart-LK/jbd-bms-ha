@@ -1,12 +1,16 @@
 # JBD BMS MQTT HA Addon - Changelog
 
-## [7.0.0] - 2026-05-04
+## [2.0.0]
+- Versiune de diagnostic pasiv: captură RX fără MQTT sau publicare cadre brute 0x45. Fără comenzi seriale.
+- Structură HAOS cu repository.yaml și add-on separat.
+
+## [1.7.0] - 2026-05-04
 
 ### Rescris complet - Protocol DD/A5/77 standard
 
 #### Fixed (bug-uri critice eliminate)
 - **CURENTUL ERA COMPLET GRESIT** in toate versiunile anterioare:
-  - v6.x citea `data[6:8]` = Nominal Capacity (nu Current!)
+  - v1.6.x citea `data[6:8]` = Nominal Capacity (nu Current!)
   - Aplica `CURRENT_OFFSET=37403` si `CURRENT_SCALE=114.2` inventate
   - Rezultat: 7.64A in HA vs 4.1A pe display BMS (1.86x eroare)
 - Protocol schimbat de la proprietar `0x78` (Modbus-like) la **DD/A5/77 standard**
@@ -43,16 +47,16 @@
 
 ---
 
-## [6.3] - 2026-05-04
-- Fix CURRENT_SCALE 114.2 -> 212.8 (paliativ, eliminat in v7.0)
+## [1.6.3] - 2026-05-04
+- Fix CURRENT_SCALE 114.2 -> 212.8 (paliativ, eliminat in v1.7.0)
 
-## [6.2] - 2026-05-03
+## [1.6.2] - 2026-05-03
 - serial_port_by_id
 
-## [6.0] - 2026-05-02
+## [1.6.0] - 2026-05-02
 - Config din /data/options.json
 
-## [5.0] - 2026-05-01
+## [1.5.0] - 2026-05-01
 - Control MOS DD A5
 
 ## [1.0] - 2026-05-01

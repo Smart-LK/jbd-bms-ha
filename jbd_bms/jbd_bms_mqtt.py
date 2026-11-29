@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-jbd_bms_mqtt.py  v2.0  -  JBD SRNE Broadcast Pasiv -> MQTT
+jbd_bms_mqtt.py  v2.0.0  -  JBD SRNE Broadcast Pasiv -> MQTT
 ============================================================
 Port confirmat: /dev/ttyUSB1 @ 19200 bps, MOD PASIV (fara TX)
 
@@ -35,7 +35,6 @@ MQTT publicat (prefix/state - JSON):
   word3_hex        bytes 6-7 hex, ex: "0x0000"
   frame_hex        frame complet 10 bytes, ex: "05 45 00 00 00 54 00 00 D5 20"
   crc_ok_count     total frame-uri CRC valid de la pornire
-  crc_fail_count   total frame-uri CRC invalid de la pornire
   frames_per_min   rata medie frame-uri/minut
   last_seen        timestamp ISO ultima receptie valida
 
@@ -48,7 +47,7 @@ import os
 import struct
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 import paho.mqtt.client as mqtt
 import serial
@@ -62,8 +61,8 @@ DEFAULTS = {
     "baud_rate":        19200,
     "mqtt_host":        "core-mosquitto",
     "mqtt_port":        1883,
-    "mqtt_user":        "mqtt_local",
-    "mqtt_password":    "mqtt2026vidra",
+    "mqtt_user":        "",
+    "mqtt_password":    "",
     "mqtt_prefix":      "jbd_bms",
     "device_name":      "Acumulator JBD",
     "device_id":        "jbd_bms_vidra",
@@ -85,7 +84,7 @@ def load_config() -> dict:
 
 
 cfg              = load_config()
-SERIAL_PORT      = cfg["serial_port"]
+SERIAL_PORT      = cfg.get("serial_port_by_id") or cfg["serial_port"]
 BAUD_RATE        = int(cfg["baud_rate"])
 MQTT_HOST        = cfg["mqtt_host"]
 MQTT_PORT        = int(cfg["mqtt_port"])
@@ -149,7 +148,7 @@ def extract_frames(buf: bytearray) -> tuple:
             i   = 0
         else:
             i += 1
-    return frames, buf
+    return frames, buf[i:]
 
 # =============================================================================
 # MQTT DISCOVERY
@@ -212,7 +211,7 @@ def publish_discovery(client: mqtt.Client):
 
 def main():
     log.info("=" * 60)
-    log.info("  JBD BMS MQTT Bridge v2.0")
+    log.info("  JBD BMS MQTT Bridge v2.0.0")
     log.info("  Protocol: JBD-SRNE broadcast pasiv (FC=0x45, 10 bytes)")
     log.info(f"  Port: {SERIAL_PORT} @ {BAUD_RATE} bps")
     log.info("  MOD PASIV - nu se trimite nimic pe port!")
@@ -220,38 +219,32 @@ def main():
 
     # --- MQTT ---
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=DEVICE_ID)
-    client.username_pw_set(MQTT_USER, MQTT_PASS)
+    if MQTT_USER:
+        client.username_pw_set(MQTT_USER, MQTT_PASS)
     client.will_set(f"{MQTT_PREFIX}/status", "offline", retain=True)
     try:
         client.connect(MQTT_HOST, MQTT_PORT, keepalive=60)
         client.loop_start()
-        client.publish(f"{MQTT_PREFIX}/status", "online", retain=True)
+        client.publish(f"{MQTT_PREFIX}/status", "offline", retain=True)
         log.info("MQTT conectat OK")
     except Exception as e:
         log.error(f"MQTT eroare: {e}")
         sys.exit(1)
 
-    # --- Serial ---
     try:
-        ser = serial.Serial(
-            port=SERIAL_PORT, baudrate=BAUD_RATE,
-            bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE,
-            stopbits=serial.STOPBITS_ONE, timeout=0.1,
-        )
-        log.info(f"Port serial deschis: {SERIAL_PORT} @ {BAUD_RATE}")
-    except Exception as e:
-        log.error(f"Serial eroare: {e}")
+        ser = open_serial()
+    except serial.SerialException:
         client.loop_stop()
-        sys.exit(1)
+        client.disconnect()
+        raise
 
     # --- State ---
     buf             = bytearray()
     crc_ok_count    = 0
-    crc_fail_count  = 0
     addrs_seen      = set()
     last_frame      = None      # ultimul frame valid
     last_publish    = 0.0
-    start_time      = time.time()
+    start_time      = time.monotonic()
     discovery_done  = False
 
     try:
@@ -263,6 +256,8 @@ def main():
             frames, buf = extract_frames(buf)
 
             for frm in frames:
+                last_rx = time.monotonic()
+                last_seen = datetime.now(timezone.utc).isoformat(timespec="seconds")
                 crc_ok_count += 1
                 addrs_seen.add(frm["pack_addr"])
                 last_frame = frm
@@ -274,7 +269,10 @@ def main():
                 )
 
             # Publica periodic
-            now = time.time()
+            now = time.monotonic()
+            if last_frame and now - last_rx >= max(30, 2 * PUBLISH_INTERVAL):
+                client.publish(f"{MQTT_PREFIX}/status", "offline", retain=True)
+                last_frame = None
             if last_frame and (now - last_publish) >= PUBLISH_INTERVAL:
                 if not discovery_done:
                     publish_discovery(client)
@@ -297,9 +295,8 @@ def main():
                     "word3_hex":     f"0x{frm['word3']:04X}",
                     "frame_hex":     raw.hex(" ").upper(),
                     "crc_ok_count":  crc_ok_count,
-                    "crc_fail_count": crc_fail_count,
                     "frames_per_min": fpm,
-                    "last_seen":     datetime.now().isoformat(timespec="seconds"),
+                    "last_seen":     last_seen,
                 }
 
                 client.publish(f"{MQTT_PREFIX}/state", json.dumps(state), retain=True)
@@ -312,23 +309,44 @@ def main():
                     f"CRC_OK={crc_ok_count}  fpm={fpm}"
                 )
 
-            # Buffer blocat fara frame-uri: curata dupa 1KB
-            if len(buf) > 1024:
-                log.warning(f"Buffer >1KB fara frame-uri detectate, resetez. "
-                            f"Primii 20 bytes: {bytes(buf[:20]).hex(' ').upper()}")
-                buf = bytearray()
-
-            time.sleep(0.02)
-
     except KeyboardInterrupt:
         log.info("Oprire manuala")
     finally:
-        client.publish(f"{MQTT_PREFIX}/status", "offline", retain=True)
+        client.publish(f"{MQTT_PREFIX}/status", "offline", qos=1, retain=True).wait_for_publish(timeout=2)
+        client.disconnect()
         client.loop_stop()
         if ser.is_open:
             ser.close()
-        log.info(f"Stop. Total frame-uri CRC OK: {crc_ok_count}, FAIL: {crc_fail_count}")
+        log.info(f"Stop. Total frame-uri CRC OK: {crc_ok_count}")
+
+
+def open_serial():
+    return serial.Serial(SERIAL_PORT, BAUD_RATE, bytesize=serial.EIGHTBITS,
+                         parity=serial.PARITY_NONE, stopbits=serial.STOPBITS_ONE,
+                         timeout=0.1, exclusive=True)
+
+
+def capture():
+    duration = int(cfg.get("capture_seconds", 60))
+    log.info("Captură RX: %s @ %s 8N1, %s secunde, fără MQTT/TX",
+             SERIAL_PORT, BAUD_RATE, duration)
+    with open_serial() as ser:
+        deadline = time.monotonic() + duration
+        total = 0
+        while time.monotonic() < deadline:
+            chunk = ser.read(256)
+            if chunk:
+                total += len(chunk)
+                log.info("RX %s %s", datetime.now(timezone.utc).isoformat(),
+                         chunk.hex(" ").upper())
+    log.info("Captură terminată: %s bytes RX", total)
 
 
 if __name__ == "__main__":
-    main()
+    mode = cfg.get("mode", "capture")
+    if mode == "capture":
+        capture()
+    elif mode == "mqtt_diagnostic":
+        main()
+    else:
+        sys.exit(f"Mod necunoscut: {mode}")

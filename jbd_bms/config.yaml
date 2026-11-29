@@ -1,6 +1,6 @@
 name: "JBD BMS MQTT"
-description: "Citire BMS JBD via protocol 0x78 proprietar (confirmat functional pe hardware). Publica tensiune, curent, putere, SoC, temperaturi NTC, tensiuni individuale celule. Control MOS charge/discharge."
-version: "7.1.0"
+description: "Diagnostic pasiv JBD RS485: captură RX sau cadre brute 0x45 prin MQTT."
+version: "2.0.0"
 slug: "jbd_bms"
 init: false
 arch:
@@ -8,25 +8,17 @@ arch:
   - aarch64
 uart: true
 apparmor: false
-devices:
-  - /dev/ttyUSB0
-  - /dev/ttyUSB1
-  - /dev/ttyUSB2
-homeassistant_api: false
-hassio_api: false
-ingress: false
-map:
-  - config:rw
 options:
   serial_port: "/dev/ttyUSB0"
   serial_port_by_id: ""
   baud_rate: 19200
-  poll_interval: 30
-  num_cells: 9
+  mode: capture
+  capture_seconds: 60
+  publish_interval: 10
   mqtt_host: "core-mosquitto"
   mqtt_port: 1883
-  mqtt_user: "mqtt_local"
-  mqtt_password: "mqtt2026vidra"
+  mqtt_user: ""
+  mqtt_password: ""
   mqtt_prefix: "jbd_bms"
   device_name: "Acumulator JBD"
   device_id: "jbd_bms_vidra"
@@ -35,12 +27,13 @@ schema:
   serial_port: str
   serial_port_by_id: str
   baud_rate: int(1200,115200)
-  poll_interval: int(5,300)
-  num_cells: int(1,32)
+  mode: list(capture|mqtt_diagnostic)
+  capture_seconds: int(1,300)
+  publish_interval: int(5,300)
   mqtt_host: str
   mqtt_port: int(1,65535)
   mqtt_user: str
-  mqtt_password: str
+  mqtt_password: password
   mqtt_prefix: str
   device_name: str
   device_id: str
