@@ -1,6 +1,6 @@
 name: "JBD BMS MQTT"
 description: "Diagnostic pasiv JBD RS485: captură RX sau cadre brute 0x45 prin MQTT."
-version: "2.0.0"
+version: "2.0.1"
 slug: "jbd_bms"
 init: false
 arch:

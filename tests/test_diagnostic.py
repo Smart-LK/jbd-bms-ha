@@ -8,6 +8,12 @@ import jbd_bms_mqtt as bridge
 
 
 class DiagnosticTests(unittest.TestCase):
+    def test_serial_path_whitespace(self):
+        options = {"serial_port_by_id": " /dev/serial/by-id/adapter  ", "serial_port": " /dev/ttyUSB0 "}
+        self.assertEqual(bridge.select_serial_port(options), "/dev/serial/by-id/adapter")
+        options["serial_port_by_id"] = "  "
+        self.assertEqual(bridge.select_serial_port(options), "/dev/ttyUSB0")
+
     def test_resync_and_fragmentation(self):
         payload = bytes.fromhex("05 45 00 00 00 54 00 00")
         frame = payload + bridge.crc16_modbus(payload).to_bytes(2, "little")

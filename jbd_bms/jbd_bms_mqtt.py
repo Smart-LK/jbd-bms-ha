@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-jbd_bms_mqtt.py  v2.0.0  -  JBD SRNE Broadcast Pasiv -> MQTT
+jbd_bms_mqtt.py  v2.0.1  -  JBD SRNE Broadcast Pasiv -> MQTT
 ============================================================
 Port confirmat: /dev/ttyUSB1 @ 19200 bps, MOD PASIV (fara TX)
 
@@ -84,7 +84,11 @@ def load_config() -> dict:
 
 
 cfg              = load_config()
-SERIAL_PORT      = cfg.get("serial_port_by_id") or cfg["serial_port"]
+def select_serial_port(options):
+    return options.get("serial_port_by_id", "").strip() or options["serial_port"].strip()
+
+
+SERIAL_PORT      = select_serial_port(cfg)
 BAUD_RATE        = int(cfg["baud_rate"])
 MQTT_HOST        = cfg["mqtt_host"]
 MQTT_PORT        = int(cfg["mqtt_port"])
@@ -211,7 +215,7 @@ def publish_discovery(client: mqtt.Client):
 
 def main():
     log.info("=" * 60)
-    log.info("  JBD BMS MQTT Bridge v2.0.0")
+    log.info("  JBD BMS MQTT Bridge v2.0.1")
     log.info("  Protocol: JBD-SRNE broadcast pasiv (FC=0x45, 10 bytes)")
     log.info(f"  Port: {SERIAL_PORT} @ {BAUD_RATE} bps")
     log.info("  MOD PASIV - nu se trimite nimic pe port!")

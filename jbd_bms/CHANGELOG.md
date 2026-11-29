@@ -1,5 +1,8 @@
 # JBD BMS MQTT HA Addon - Changelog
 
+## [2.0.1]
+- Elimină spațiile de la capetele căilor portului serial din configurare.
+
 ## [2.0.0]
 - Versiune de diagnostic pasiv: captură RX fără MQTT sau publicare cadre brute 0x45. Fără comenzi seriale.
 - Structură HAOS cu repository.yaml și add-on separat.
