@@ -1,5 +1,8 @@
 # JBD BMS MQTT HA Addon - Changelog
 
+## [2.3.4]
+- Rotunjire opțională a valorilor numerice din payload-ul MQTT și scriere RTC explicită, cu recitire; ambele opțiuni sunt oprite implicit.
+
 ## [2.3.3]
 - Precizie de afișare prin MQTT Discovery: celule 3 zecimale, alte tensiuni în V 1, restul unităților suportate 0. Valorile MQTT nu sunt rotunjite.
 

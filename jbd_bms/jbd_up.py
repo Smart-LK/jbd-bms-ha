@@ -1,5 +1,7 @@
 """Read-only ES-UP frames observed on UP16S015 RS485-2."""
 import time
+import struct
+from datetime import datetime
 
 
 def crc16_modbus(data):
@@ -13,6 +15,7 @@ def crc16_modbus(data):
 
 # Exact address and ranges observed on the wire; no arbitrary register access.
 BLOCKS = {
+    "clock": ("01 78 28 00 28 0f", 12),
     "live": ("01 78 10 00 10 a0", 140),
     "performance": ("01 78 18 00 19 00", 208),
     "system_pack": ("01 78 1c 00 1c a0", 134),
@@ -25,7 +28,11 @@ def poll(port, block, timeout=1.5):
     prefix = bytes.fromhex(prefix_hex)
     command = prefix + b"\0\0"
     command += crc16_modbus(command).to_bytes(2, "little")
-    header = prefix if block == "live" else prefix + size.to_bytes(2, "big")
+    return exchange(port, command, prefix, None if block == "live" else size, timeout)
+
+
+def exchange(port, command, prefix, size, timeout):
+    header = prefix if size is None else prefix + size.to_bytes(2, "big")
     port.reset_input_buffer()
     port.write(command)
     deadline = time.monotonic() + timeout
@@ -41,7 +48,7 @@ def poll(port, block, timeout=1.5):
             if len(pending) < 8:
                 break
             payload_length = word(pending, 6)
-            if block == "live" and not 72 <= payload_length <= 256:
+            if size is None and not 72 <= payload_length <= 256:
                 del pending[0]
                 continue
             length = payload_length + 10
@@ -51,7 +58,27 @@ def poll(port, block, timeout=1.5):
             if crc16_modbus(frame[:-2]) == int.from_bytes(frame[-2:], "little"):
                 return bytes(frame[8:-2])
             del pending[0]
-    raise TimeoutError(f"Fără răspuns valid UP 0x78 pentru {block}")
+    raise TimeoutError(f"Fără răspuns valid UP pentru {prefix.hex()}")
+
+
+def clock_value(data):
+    return datetime(*struct.unpack(">6H", data))
+
+
+def sync_clock(port, target):
+    """Only RTC write, matching the local ES-UP startup capture."""
+    before = clock_value(poll(port, "clock"))
+    prefix = bytes.fromhex("01 79 28 00 28 0c")
+    target = target.replace(microsecond=0, tzinfo=None)
+    values = struct.pack(">6H", target.year, target.month, target.day,
+                         target.hour, target.minute, target.second)
+    command = prefix + bytes.fromhex("00 10 24 4a 42 44") + values
+    command += crc16_modbus(command).to_bytes(2, "little")
+    ack = clock_value(exchange(port, command, prefix, 12, 1.5))
+    after = clock_value(poll(port, "clock"))
+    if abs((ack - target).total_seconds()) > 3 or abs((after - target).total_seconds()) > 5:
+        raise ValueError("Ceasul BMS nu a fost confirmat prin recitire")
+    return before, after
 
 
 def word(data, offset):
