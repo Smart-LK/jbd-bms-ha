@@ -48,8 +48,8 @@ Dacă RS485-2 nu oferă telemetria necesară, următoarea opțiune este **UART-u
 
 Add-on-ul separat **SRNE Inverter MQTT** implementează citirea și o scriere opțională, limitată la curentul maxim de încărcare. Vezi [instrucțiunile SRNE](srne_modbus/DOCS.md) și [dashboard-ul HA](dashboards/srne.yaml).
 
-### 2.3.4: rotunjire MQTT și test de scriere RTC
+### 2.3.5: rotunjire MQTT și test de scriere RTC
 
 - `round_mqtt_values: true` rotunjește numerele în payload-ul MQTT în `up_read`, nu doar afișarea HA. Implicit `false`; activarea afectează și automatizările care citesc aceste entități. JSON numeric nu impune zerouri finale.
-- `enable_clock_write: true` afișează butonul **Sincronizează ceasul BMS** în dispozitivul MQTT. `clock_timezone` este `Europe/Bucharest` implicit. Nu există scriere automată: o apăsare cere citirea ceasului, o singură scriere RTC și recitirea pentru confirmare. Dacă citirea inițială nu reușește, nu se transmite `0x79`.
+- `enable_clock_write: true` afișează butonul **Sincronizează ceasul BMS** în dispozitivul MQTT. `clock_timezone` este `Europe/Bucharest` implicit. Nu există scriere automată: o apăsare cere citirea ceasului, o singură scriere RTC și recitirea pentru confirmare chiar dacă ACK lipsește (nu scrie dacă ceasul este deja aliniat). Dacă citirea inițială nu reușește, nu se transmite `0x79`.
 - Alternativ publică `SYNC` fără retain pe `<mqtt_prefix>/up/clock/sync`. Vezi rezultatul pe `<mqtt_prefix>/up/clock/result` și în log. Restricționează publicarea comenzilor prin ACL MQTT. Dacă scrierea nu se confirmă, nu există retry automat. Ceasul afectează timestampurile istoricului, nu pragurile, MOS sau calibrarea.

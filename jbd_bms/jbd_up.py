@@ -70,15 +70,25 @@ def sync_clock(port, target):
     before = clock_value(poll(port, "clock"))
     prefix = bytes.fromhex("01 79 28 00 28 0c")
     target = target.replace(microsecond=0, tzinfo=None)
+    if abs((before - target).total_seconds()) <= 3:
+        return before, before, "already_aligned"
     values = struct.pack(">6H", target.year, target.month, target.day,
                          target.hour, target.minute, target.second)
     command = prefix + bytes.fromhex("00 10 24 4a 42 44") + values
     command += crc16_modbus(command).to_bytes(2, "little")
-    ack = clock_value(exchange(port, command, prefix, 12, 1.5))
+    acknowledged = False
+    try:
+        ack = clock_value(exchange(port, command, prefix, 12, 1.5))
+        acknowledged = abs((ack - target).total_seconds()) <= 3
+    except (TimeoutError, ValueError):
+        # Firmware may return a different ACK or no ACK. Never resend the write.
+        pass
     after = clock_value(poll(port, "clock"))
-    if abs((ack - target).total_seconds()) > 3 or abs((after - target).total_seconds()) > 5:
-        raise ValueError("Ceasul BMS nu a fost confirmat prin recitire")
-    return before, after
+    if abs((after - target).total_seconds()) > 5 or (not acknowledged and after <= before and target > before):
+        raise ValueError(f"Ceasul BMS neconfirmat: înainte={before}, cerut={target}, citit={after}")
+    if not acknowledged and abs((before - target).total_seconds()) <= 8:
+        return before, after, "aligned_write_unproven"
+    return before, after, "confirmed" if acknowledged else "confirmed_by_readback"
 
 
 def word(data, offset):

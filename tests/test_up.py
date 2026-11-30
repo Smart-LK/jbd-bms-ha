@@ -155,12 +155,31 @@ class UPTests(unittest.TestCase):
 
         read_prefix = bytes.fromhex(BLOCKS["clock"][0]) + b"\x00\x0c"
         write_prefix = bytes.fromhex("01 79 28 00 28 0c 00 0c")
-        before = bytes.fromhex("07 ea 00 0b 00 1d 00 13 00 05 00 19")
+        before = bytes.fromhex("07 ea 00 0b 00 1d 00 13 00 04 00 19")
         target = bytes.fromhex("07 ea 00 0b 00 1d 00 13 00 05 00 1a")
         port = Port([framed(read_prefix + before), framed(write_prefix + target),
                      framed(read_prefix + target)])
         now = datetime(2026, 11, 29, 19, 5, 26)
-        self.assertEqual(sync_clock(port, now), (now.replace(second=25), now))
+        self.assertEqual(sync_clock(port, now), (now.replace(minute=4, second=25), now, "confirmed"))
         self.assertEqual(port.sent[1], bytes.fromhex(
             "01 79 28 00 28 0c 00 10 24 4a 42 44 07 ea 00 0b 00 1d 00 13 00 05 00 1a 77 ba"))
         self.assertEqual([packet[1] for packet in port.sent], [0x78, 0x79, 0x78])
+
+    def test_clock_without_ack_reads_back_without_retry(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        from jbd_up import sync_clock
+
+        port = Port([])
+        target = datetime(2026, 11, 29, 19, 5, 26)
+        before = bytes.fromhex("07 ea 00 0b 00 1d 00 13 00 04 00 19")
+        after = bytes.fromhex("07 ea 00 0b 00 1d 00 13 00 05 00 1c")
+        with patch("jbd_up.exchange", side_effect=[before, TimeoutError(), after]) as exchange:
+            self.assertEqual(sync_clock(port, target)[2], "confirmed_by_readback")
+            self.assertEqual([call.args[1][1] for call in exchange.call_args_list], [0x78, 0x79, 0x78])
+        with patch("jbd_up.exchange", side_effect=[before, TimeoutError(), before]):
+            with self.assertRaisesRegex(ValueError, "neconfirmat"):
+                sync_clock(port, target)
+        with patch("jbd_up.exchange", return_value=after) as exchange:
+            self.assertEqual(sync_clock(port, target)[2], "already_aligned")
+            exchange.assert_called_once()
