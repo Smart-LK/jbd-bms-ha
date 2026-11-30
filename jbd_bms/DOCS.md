@@ -50,3 +50,9 @@ Dacă RS485-2 nu oferă telemetria necesară, următoarea opțiune este **UART-u
 ### Diagnostic RTC în 2.3.7
 
 Setează `trace_clock_write: true` și `enable_clock_write: true` în `up_read`, apoi apasă o singură dată butonul RTC. Logul și rezultatul MQTT arată diferența semnată BMS − HA. Sub 30 s nu se trimite nicio scriere, nici cu trace activ. Logul arată `RTC TX`, `RTC RX`, validarea ACK și rezultatul recitirii. Nu există retry. Dezactivează `trace_clock_write` după test. Pragurile de protecție rămân doar în citire.
+
+### Diferența ceasului în HA (2.3.8)
+
+Senzorul **Diferență ceas BMS − HA** măsoară periodic deriva în secunde, chiar dacă scrierea RTC este dezactivată. Valoarea pozitivă înseamnă că BMS este înainte. Adaugă senzorul din dispozitivul MQTT în panoul dorit. `clock_timezone` trebuie să corespundă orei locale folosite de BMS.
+
+Un timeout `system_capacity` privește blocul de parametri `0x2000–0x2050`, nu telemetria live. Add-on-ul reîncearcă numai blocul care nu a răspuns, fără a trimite comenzi de scriere.

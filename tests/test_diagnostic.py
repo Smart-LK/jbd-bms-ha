@@ -61,3 +61,14 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(bridge.rounded_values(original), {"voltage": 29.7, "current": 7,
                          "cell_01": 3.306, "ntc_min": 21, "protection_cell_ov_active": False})
         self.assertEqual(original["current"], 6.65)
+
+    def test_clock_delta_discovery(self):
+        import json
+        from unittest.mock import Mock
+        client = Mock()
+        bridge.telemetry_discovery(client, "test/clock/state", {"clock_delta_seconds_s": -4}, 60)
+        config = json.loads(client.publish.call_args.args[1])
+        self.assertEqual(config["name"], "Diferență ceas BMS − HA")
+        self.assertEqual(config["unit_of_measurement"], "s")
+        self.assertEqual(config["value_template"], "{{ value_json.clock_delta_seconds_s }}")
+        self.assertEqual(config["expire_after"], 180)
