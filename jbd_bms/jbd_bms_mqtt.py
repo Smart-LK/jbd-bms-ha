@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-jbd_bms_mqtt.py  v2.3.6  -  JBD SRNE Broadcast Pasiv -> MQTT
+jbd_bms_mqtt.py  v2.3.7  -  JBD SRNE Broadcast Pasiv -> MQTT
 ============================================================
 Port confirmat: /dev/ttyUSB1 @ 19200 bps, MOD PASIV (fara TX)
 
@@ -212,7 +212,7 @@ def publish_discovery(client: mqtt.Client):
 
 def main():
     log.info("=" * 60)
-    log.info("  JBD BMS MQTT Bridge v2.3.6")
+    log.info("  JBD BMS MQTT Bridge v2.3.7")
     log.info("  Protocol: JBD-SRNE broadcast pasiv (FC=0x45, 10 bytes)")
     log.info(f"  Port: {SERIAL_PORT} @ {BAUD_RATE} bps")
     log.info("  MOD PASIV - nu se trimite nimic pe port!")
@@ -578,10 +578,11 @@ def telemetry():
                 else:
                     if not stopped.is_set() and client.is_connected() and time.monotonic() - requested <= 15:
                         try:
-                            before, after, outcome = sync_clock(
+                            before, after, outcome, delta = sync_clock(
                                 port, datetime.now(tz),
-                                trace=(lambda line: log.info("RTC %s", line)) if clock_trace else None)
-                            result = {"status": outcome, "before": before.isoformat(), "after": after.isoformat()}
+                                trace=(lambda line: log.info("RTC %s", line)) if clock_trace else None,
+                                on_delta=lambda seconds: log.info("RTC diferență înainte: BMS − HA = %+d s", seconds))
+                            result = {"status": outcome, "delta_before_seconds": delta, "before": before.isoformat(), "after": after.isoformat()}
                             log.info("Ceas BMS: %s, %s → %s", outcome, before, after)
                         except (OSError, ValueError, serial.SerialException) as exc:
                             result = {"status": "unconfirmed"}

@@ -81,13 +81,16 @@ def clock_value(data):
     return datetime(*struct.unpack(">6H", data))
 
 
-def sync_clock(port, target, trace=None):
+def sync_clock(port, target, trace=None, on_delta=None):
     """Only RTC write, matching the local ES-UP startup capture."""
     before = clock_value(poll(port, "clock"))
     prefix = bytes.fromhex("01 79 28 00 28 0c")
     target = target.replace(microsecond=0, tzinfo=None)
-    if trace is None and abs((before - target).total_seconds()) <= 3:
-        return before, before, "already_aligned"
+    delta = int((before - target).total_seconds())
+    if on_delta:
+        on_delta(delta)
+    if abs(delta) < 30:
+        return before, before, "already_aligned", delta
     values = struct.pack(">6H", target.year, target.month, target.day,
                          target.hour, target.minute, target.second)
     command = prefix + bytes.fromhex("00 10 24 4a 42 44") + values
@@ -102,9 +105,8 @@ def sync_clock(port, target, trace=None):
     after = clock_value(poll(port, "clock"))
     if abs((after - target).total_seconds()) > 5 or (not acknowledged and after <= before and target > before):
         raise ValueError(f"Ceasul BMS neconfirmat: înainte={before}, cerut={target}, citit={after}")
-    if not acknowledged and abs((before - target).total_seconds()) <= 8:
-        return before, after, "aligned_write_unproven"
-    return before, after, "confirmed" if acknowledged else "confirmed_by_readback"
+    outcome = "confirmed" if acknowledged else "confirmed_by_readback"
+    return before, after, outcome, delta
 
 
 def word(data, offset):

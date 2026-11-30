@@ -164,7 +164,7 @@ class UPTests(unittest.TestCase):
         port = Port([framed(read_prefix + before), framed(write_prefix + target),
                      framed(read_prefix + target)])
         now = datetime(2026, 11, 29, 19, 5, 26)
-        self.assertEqual(sync_clock(port, now), (now.replace(minute=4, second=25), now, "confirmed"))
+        self.assertEqual(sync_clock(port, now), (now.replace(minute=4, second=25), now, "confirmed", -61))
         self.assertEqual(port.sent[1], bytes.fromhex(
             "01 79 28 00 28 0c 00 10 24 4a 42 44 07 ea 00 0b 00 1d 00 13 00 05 00 1a 77 ba"))
         self.assertEqual([packet[1] for packet in port.sent], [0x78, 0x79, 0x78])
@@ -199,3 +199,22 @@ class UPTests(unittest.TestCase):
         self.assertEqual(lines[0], f"TX {command.hex(' ')}")
         self.assertIn("RX aa", lines)
         self.assertIn("CRC valid", lines[-1])
+
+    def test_clock_threshold_even_with_trace(self):
+        from datetime import datetime, timedelta
+        from unittest.mock import patch
+        from jbd_up import sync_clock
+        import struct
+
+        target = datetime(2026, 11, 30, 13, 24, 4)
+        for seconds in (-30, -29, 0, 29, 30):
+            before = target + timedelta(seconds=seconds)
+            def payload(value):
+                return struct.pack(">6H", *value.timetuple()[:6])
+            deltas = []
+            with self.subTest(seconds=seconds), patch(
+                    "jbd_up.exchange", side_effect=[payload(before), payload(target), payload(target)]) as wire:
+                result = sync_clock(Port([]), target, trace=lambda _: None, on_delta=deltas.append)
+                self.assertEqual(deltas, [seconds])
+                self.assertEqual(result[3], seconds)
+                self.assertEqual(wire.call_count, 1 if abs(seconds) < 30 else 3)

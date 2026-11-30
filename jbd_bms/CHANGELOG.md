@@ -1,5 +1,8 @@
 # JBD BMS MQTT HA Addon - Changelog
 
+## [2.3.7]
+- Afișează diferența RTC BMS − HA înainte de sincronizare. Sub 30 s nu scrie, nici cu trace activ.
+
 ## [2.3.6]
 - Diagnostic RTC TX/RX opțional, inclusiv cadre respinse, și flush serial după transmisie.
 
