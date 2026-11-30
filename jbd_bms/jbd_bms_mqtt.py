@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-jbd_bms_mqtt.py  v2.3.7  -  JBD SRNE Broadcast Pasiv -> MQTT
+jbd_bms_mqtt.py  v2.3.8  -  JBD SRNE Broadcast Pasiv -> MQTT
 ============================================================
 Port confirmat: /dev/ttyUSB1 @ 19200 bps, MOD PASIV (fara TX)
 
@@ -56,7 +56,7 @@ from datetime import datetime, timezone
 import paho.mqtt.client as mqtt
 import serial
 
-from jbd_up import crc16_modbus, live_state, parameter_state, poll, sync_clock
+from jbd_up import crc16_modbus, live_state, parameter_state, poll, sync_clock, clock_value
 
 # =============================================================================
 # CONFIG
@@ -212,7 +212,7 @@ def publish_discovery(client: mqtt.Client):
 
 def main():
     log.info("=" * 60)
-    log.info("  JBD BMS MQTT Bridge v2.3.7")
+    log.info("  JBD BMS MQTT Bridge v2.3.8")
     log.info("  Protocol: JBD-SRNE broadcast pasiv (FC=0x45, 10 bytes)")
     log.info(f"  Port: {SERIAL_PORT} @ {BAUD_RATE} bps")
     log.info("  MOD PASIV - nu se trimite nimic pe port!")
@@ -345,6 +345,7 @@ def capture():
 
 def telemetry_name(key):
     names = {
+        "clock_delta_seconds_s": "Diferență ceas BMS − HA",
         "voltage": "Tensiune pachet", "current": "Curent", "current_raw": "Curent brut",
         "soc": "Stare de încărcare (SoC)", "soh": "Stare de sănătate (SoH)", "cycles": "Cicluri",
         "remaining_capacity": "Capacitate rămasă", "full_capacity": "Capacitate maximă",
@@ -461,7 +462,7 @@ def telemetry_discovery(client, topic, values, interval):
             config.update(device_class="current", state_class="measurement")
         if unit == "V":
             config["device_class"] = "voltage"
-        if "/parameters/" in topic or key == "current_raw":
+        if "/parameters/" in topic or key in {"current_raw", "clock_delta_seconds_s"}:
             config["entity_category"] = "diagnostic"
         domain = "sensor"
         if isinstance(value, bool):
@@ -481,7 +482,7 @@ def telemetry():
     status = f"{base}/status"
     rtc_enabled = cfg.get("enable_clock_write", False)
     clock_trace = cfg.get("trace_clock_write", False)
-    tz = ZoneInfo(cfg.get("clock_timezone", "Europe/Bucharest")) if rtc_enabled else None
+    tz = ZoneInfo(cfg.get("clock_timezone", "Europe/Bucharest"))
     clock_requests = Queue(maxsize=1)
     clock_topic = f"{base}/clock/sync"
     clock_discovery = f"homeassistant/button/{DEVICE_ID}/up_clock_sync/config"
@@ -523,7 +524,9 @@ def telemetry():
         client.connect(MQTT_HOST, MQTT_PORT)
         client.loop_start()
         discovered = {}
-        next_params = 0
+        next_params = dict.fromkeys(("performance", "system_pack", "system_capacity"), 0)
+        next_clock_read = 0
+        clock_interval = max(60, PUBLISH_INTERVAL)
         first_sample = True
         configured_cells = int(cfg.get("cell_count", 0))
 
@@ -560,16 +563,30 @@ def telemetry():
                 log.debug("up_read: %s", state)
                 publish_values(f"{base}/state", state, PUBLISH_INTERVAL)
                 client.publish(status, "online", qos=1, retain=True)
-                if cfg.get("read_parameters", False) and time.monotonic() >= next_params:
-                    next_params = time.monotonic() + 300
-                    for block in ("performance", "system_pack", "system_capacity"):
+                if time.monotonic() >= next_clock_read:
+                    next_clock_read = time.monotonic() + clock_interval
+                    try:
+                        bms_clock = clock_value(poll(port, "clock"))
+                        local = datetime.now(tz).replace(microsecond=0, tzinfo=None)
+                        publish_values(f"{base}/clock/state", {
+                            "clock_delta_seconds_s": int((bms_clock - local).total_seconds()),
+                        }, clock_interval)
+                    except (TimeoutError, ValueError) as exc:
+                        log.warning("Citire ceas BMS: %s", exc)
+                if cfg.get("read_parameters", False):
+                    for block in next_params:
                         if stopped.is_set():
                             break
+                        now = time.monotonic()
+                        if now < next_params[block]:
+                            continue
                         try:
                             values = parameter_state(block, poll(port, block))
-                        except TimeoutError as exc:
-                            log.warning("Parametri: %s", exc)
+                        except (TimeoutError, ValueError) as exc:
+                            next_params[block] = now + max(30, PUBLISH_INTERVAL)
+                            log.warning("Parametri %s: %s; reîncerc doar citirea", block, exc)
                             continue
+                        next_params[block] = now + 300
                         publish_values(f"{base}/parameters/{block}", values, 300)
                 try:
                     requested = clock_requests.get_nowait()
@@ -584,6 +601,7 @@ def telemetry():
                                 on_delta=lambda seconds: log.info("RTC diferență înainte: BMS − HA = %+d s", seconds))
                             result = {"status": outcome, "delta_before_seconds": delta, "before": before.isoformat(), "after": after.isoformat()}
                             log.info("Ceas BMS: %s, %s → %s", outcome, before, after)
+                            next_clock_read = 0
                         except (OSError, ValueError, serial.SerialException) as exc:
                             result = {"status": "unconfirmed"}
                             log.warning("Ceas BMS neconfirmat, fără retry: %s", exc)

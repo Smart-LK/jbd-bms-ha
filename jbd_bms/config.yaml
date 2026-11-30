@@ -1,6 +1,6 @@
 name: "JBD BMS MQTT"
 description: "Telemetrie și citire parametri JBD UP16S015 prin RS485-2 și MQTT. Include diagnostic pasiv."
-version: "2.3.7"
+version: "2.3.8"
 slug: "jbd_bms"
 init: false
 arch:
