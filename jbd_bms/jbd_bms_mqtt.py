@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-jbd_bms_mqtt.py  v2.3.8  -  JBD SRNE Broadcast Pasiv -> MQTT
+jbd_bms_mqtt.py  v2.3.9  -  JBD SRNE Broadcast Pasiv -> MQTT
 ============================================================
 Port confirmat: /dev/ttyUSB1 @ 19200 bps, MOD PASIV (fara TX)
 
@@ -212,7 +212,7 @@ def publish_discovery(client: mqtt.Client):
 
 def main():
     log.info("=" * 60)
-    log.info("  JBD BMS MQTT Bridge v2.3.8")
+    log.info("  JBD BMS MQTT Bridge v2.3.9")
     log.info("  Protocol: JBD-SRNE broadcast pasiv (FC=0x45, 10 bytes)")
     log.info(f"  Port: {SERIAL_PORT} @ {BAUD_RATE} bps")
     log.info("  MOD PASIV - nu se trimite nimic pe port!")
@@ -473,6 +473,30 @@ def telemetry_discovery(client, topic, values, interval):
                        json.dumps(config), qos=1, retain=True)
 
 
+class ParameterReadLog:
+    """Limit warnings per block without hiding persistent failures."""
+
+    def __init__(self, logger):
+        self.logger = logger
+        self.failures = {}
+        self.last_warning = {}
+
+    def failed(self, block, error, now):
+        count = self.failures.get(block, 0) + 1
+        self.failures[block] = count
+        last = self.last_warning.get(block)
+        if count >= 3 and (last is None or now - last >= 300):
+            self.logger.warning("Parametri %s: %d citiri consecutive eșuate: %s", block, count, error)
+            self.last_warning[block] = now
+        else:
+            self.logger.debug("Parametri %s: citire eșuată (%d): %s; reîncerc doar citirea", block, count, error)
+
+    def recovered(self, block):
+        count = self.failures.pop(block, 0)
+        if self.last_warning.pop(block, None) is not None:
+            self.logger.info("Parametri %s: citire restabilită după %d eșecuri", block, count)
+
+
 def telemetry():
     if BAUD_RATE != 19200:
         sys.exit("Modul up_read a fost validat numai la 19200 baud")
@@ -545,6 +569,7 @@ def telemetry():
         client.connect(MQTT_HOST, MQTT_PORT)
         client.loop_start()
         discovered = {}
+        param_read_log = ParameterReadLog(log)
         next_params = dict.fromkeys(("performance", "system_pack", "system_capacity"), 0)
         next_clock_read = 0
         clock_interval = max(60, PUBLISH_INTERVAL)
@@ -605,8 +630,9 @@ def telemetry():
                             values = parameter_state(block, poll(port, block))
                         except (TimeoutError, ValueError) as exc:
                             next_params[block] = now + max(30, PUBLISH_INTERVAL)
-                            log.warning("Parametri %s: %s; reîncerc doar citirea", block, exc)
+                            param_read_log.failed(block, exc, now)
                             continue
+                        param_read_log.recovered(block)
                         next_params[block] = now + 300
                         publish_values(f"{base}/parameters/{block}", values, 300)
                 try:

@@ -1,5 +1,8 @@
 # JBD BMS MQTT HA Addon - Changelog
 
+## [2.3.9]
+- Citirile ratate de parametri sunt logate la DEBUG; WARNING după trei eșecuri consecutive, limitat la unul pe bloc la cinci minute. Confirmările și erorile de scriere rămân neschimbate.
+
 ## [2.3.8]
 - Include proba opt-in de scriere OC2 (numai pe banc), cu log TX/RX și recitirea blocului Performance.
 - Senzor HA pentru diferența ceasului, inclusiv fără scriere activată. Blocurile de parametri eșuate sunt recitite separat.
