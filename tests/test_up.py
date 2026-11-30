@@ -23,6 +23,10 @@ class Port:
 
     def write(self, data):
         self.sent.append(data)
+        return len(data)
+
+    def flush(self):
+        pass
 
     def read(self, count):
         return self.chunks.popleft() if self.chunks else b""
@@ -183,3 +187,15 @@ class UPTests(unittest.TestCase):
         with patch("jbd_up.exchange", return_value=after) as exchange:
             self.assertEqual(sync_clock(port, target)[2], "already_aligned")
             exchange.assert_called_once()
+
+    def test_write_trace_captures_unexpected_bytes_and_valid_ack(self):
+        from jbd_up import exchange
+        prefix = bytes.fromhex("01 79 28 00 28 0c")
+        command = framed(prefix + bytes.fromhex("00 00"))
+        response = framed(prefix + bytes.fromhex("00 02 12 34"))
+        port = Port([b"\xaa", response])
+        lines = []
+        self.assertEqual(exchange(port, command, prefix, 2, 1, trace=lines.append), b"\x12\x34")
+        self.assertEqual(lines[0], f"TX {command.hex(' ')}")
+        self.assertIn("RX aa", lines)
+        self.assertIn("CRC valid", lines[-1])

@@ -1,5 +1,8 @@
 # JBD BMS MQTT HA Addon - Changelog
 
+## [2.3.6]
+- Diagnostic RTC TX/RX opțional, inclusiv cadre respinse, și flush serial după transmisie.
+
 ## [2.3.5]
 - Recitește RTC chiar dacă răspunsul de scriere lipsește; nu rescrie și evită scrierea dacă ceasul este deja aliniat.
 

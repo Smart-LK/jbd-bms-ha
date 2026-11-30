@@ -1,4 +1,4 @@
-"""Read-only ES-UP frames observed on UP16S015 RS485-2."""
+"""ES-UP reads and explicit RTC sync on UP16S015 RS485-2."""
 import time
 import struct
 from datetime import datetime
@@ -31,14 +31,26 @@ def poll(port, block, timeout=1.5):
     return exchange(port, command, prefix, None if block == "live" else size, timeout)
 
 
-def exchange(port, command, prefix, size, timeout):
+def exchange(port, command, prefix, size, timeout, trace=None):
     header = prefix if size is None else prefix + size.to_bytes(2, "big")
     port.reset_input_buffer()
-    port.write(command)
+    if trace:
+        trace(f"TX {command.hex(' ')}")
+    if port.write(command) != len(command):
+        raise OSError("Transmisie serială incompletă")
+    port.flush()
+    trace_left = 512
     deadline = time.monotonic() + timeout
     pending = bytearray()
     while time.monotonic() < deadline:
-        pending.extend(port.read(port.in_waiting or 1))
+        chunk = port.read(min(port.in_waiting or 1, 256))
+        if trace and chunk and trace_left:
+            captured = chunk[:trace_left]
+            trace_left -= len(captured)
+            trace(f"RX {captured.hex(' ')}")
+            if not trace_left:
+                trace("RX: limită jurnal 512 octeți")
+        pending.extend(chunk)
         while True:
             offset = pending.find(header)
             if offset < 0:
@@ -56,8 +68,12 @@ def exchange(port, command, prefix, size, timeout):
                 break
             frame = pending[:length]
             if crc16_modbus(frame[:-2]) == int.from_bytes(frame[-2:], "little"):
+                if trace:
+                    trace(f"Cadru acceptat, CRC valid: {frame.hex(' ')}")
                 return bytes(frame[8:-2])
             del pending[0]
+    if trace:
+        trace("Fără ACK cu antet, lungime și CRC așteptate")
     raise TimeoutError(f"Fără răspuns valid UP pentru {prefix.hex()}")
 
 
@@ -65,12 +81,12 @@ def clock_value(data):
     return datetime(*struct.unpack(">6H", data))
 
 
-def sync_clock(port, target):
+def sync_clock(port, target, trace=None):
     """Only RTC write, matching the local ES-UP startup capture."""
     before = clock_value(poll(port, "clock"))
     prefix = bytes.fromhex("01 79 28 00 28 0c")
     target = target.replace(microsecond=0, tzinfo=None)
-    if abs((before - target).total_seconds()) <= 3:
+    if trace is None and abs((before - target).total_seconds()) <= 3:
         return before, before, "already_aligned"
     values = struct.pack(">6H", target.year, target.month, target.day,
                          target.hour, target.minute, target.second)
@@ -78,7 +94,7 @@ def sync_clock(port, target):
     command += crc16_modbus(command).to_bytes(2, "little")
     acknowledged = False
     try:
-        ack = clock_value(exchange(port, command, prefix, 12, 1.5))
+        ack = clock_value(exchange(port, command, prefix, 12, 1.5, trace=trace))
         acknowledged = abs((ack - target).total_seconds()) <= 3
     except (TimeoutError, ValueError):
         # Firmware may return a different ACK or no ACK. Never resend the write.
