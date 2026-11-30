@@ -79,3 +79,42 @@ class UPTests(unittest.TestCase):
         self.assertEqual(state["current"], -5.07)
         self.assertEqual(parameter_state("system_pack", bytes.fromhex("000000000e100032")),
                          {"balance_activation_mv": 3600, "balance_delta_mv": 50})
+
+    def test_cell_configuration_and_variable_telemetry(self):
+        for count, length in [(9, 140), (16, 162)]:
+            with self.subTest(count=count):
+                data = bytearray(length)
+                def put(offset, value):
+                    data[offset:offset + 2] = value.to_bytes(2, "big")
+                put(66, count)
+                for i in range(count):
+                    put(68 + 2 * i, 3200 + i)
+                put(68 + 2 * count, 1)
+                put(70 + 2 * count, 710)
+                put(26, 0x0201)
+                put(30, 0x0082)
+                state = live_state(data)
+                self.assertEqual(state[f"cell_{count:02}"], (3199 + count) / 1000)
+                self.assertEqual(state["ntc_min"], 21)
+                self.assertTrue(state["protection_cell_ov_active"])
+                self.assertTrue(state["protection_charge_ut_active"])
+                self.assertTrue(state["alarm_cell_uv_active"])
+                self.assertTrue(state["alarm_charge_ut_active"])
+                self.assertFalse(state["alarm_charge_ot_active"])
+                self.assertNotIn("cell_09", live_state(data, 8))
+                if count < 16:
+                    with self.assertRaisesRegex(ValueError, "BMS raportează"):
+                        live_state(data, 16)
+                response = framed(bytes.fromhex(BLOCKS["live"][0]) + length.to_bytes(2, "big") + data)
+                self.assertEqual(poll(Port([response[:7], response[7:]]), "live"), data)
+
+    def test_performance_captured_thresholds(self):
+        data = bytearray(208)
+        for offset, value in [(0, 3550), (18, 2500), (88, 1050), (106, 500),
+                              (130, 300), (184, 600), (194, 8000)]:
+            data[offset:offset + 2] = value.to_bytes(2, "big")
+        state = parameter_state("performance", data)
+        self.assertEqual([state[k] for k in ("cell_ov_alarm_mv", "cell_uv_protection_mv",
+                          "charge_ot_alarm_c", "charge_ut_protection_c", "discharge_ut_protection_c",
+                          "cell_delta_alarm_mv", "cell_delta_protection_delay_ms")],
+                         [3550, 2500, 55, 0, -20, 600, 8000])

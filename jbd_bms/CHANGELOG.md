@@ -1,5 +1,8 @@
 # JBD BMS MQTT HA Addon - Changelog
 
+## [2.3.1]
+- Publicare configurabilă până la 16 celule, statistici și praguri de tensiune/temperatură; alarme și protecții live ca senzori binari.
+
 ## [2.3.0]
 - Publică `Current` în amperi din câmpul UP de 32 biți; păstrează `Current raw` pentru diagnostic.
 

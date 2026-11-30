@@ -1,6 +1,6 @@
 name: "JBD BMS MQTT"
 description: "Telemetrie și citire parametri JBD UP16S015 prin RS485-2 și MQTT. Include diagnostic pasiv."
-version: "2.3.0"
+version: "2.3.1"
 slug: "jbd_bms"
 init: false
 arch:
@@ -14,6 +14,7 @@ options:
   baud_rate: 19200
   mode: capture
   read_parameters: false
+  cell_count: 0
   capture_seconds: 60
   publish_interval: 10
   mqtt_host: "core-mosquitto"
@@ -30,6 +31,7 @@ schema:
   baud_rate: int(1200,115200)
   mode: list(capture|mqtt_diagnostic|up_read)
   read_parameters: bool
+  cell_count: int(0,16)
   capture_seconds: int(1,300)
   publish_interval: int(5,300)
   mqtt_host: str
