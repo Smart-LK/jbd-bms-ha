@@ -1,4 +1,5 @@
 # JBD BMS MQTT — diagnostic cablat pe HAOS
+Documentație: [referințe JBD UP16S și comparație cu capturile locale](docs/jbd-up16s-references.md).
 
 ## Telemetrie și parametri în HA (2.2.0)
 
