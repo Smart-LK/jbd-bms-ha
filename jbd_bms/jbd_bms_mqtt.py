@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-jbd_bms_mqtt.py  v2.3.0  -  JBD SRNE Broadcast Pasiv -> MQTT
+jbd_bms_mqtt.py  v2.3.1  -  JBD SRNE Broadcast Pasiv -> MQTT
 ============================================================
 Port confirmat: /dev/ttyUSB1 @ 19200 bps, MOD PASIV (fara TX)
 
@@ -210,7 +210,7 @@ def publish_discovery(client: mqtt.Client):
 
 def main():
     log.info("=" * 60)
-    log.info("  JBD BMS MQTT Bridge v2.3.0")
+    log.info("  JBD BMS MQTT Bridge v2.3.1")
     log.info("  Protocol: JBD-SRNE broadcast pasiv (FC=0x45, 10 bytes)")
     log.info(f"  Port: {SERIAL_PORT} @ {BAUD_RATE} bps")
     log.info("  MOD PASIV - nu se trimite nimic pe port!")
@@ -344,11 +344,13 @@ def capture():
 def telemetry_discovery(client, topic, values, interval):
     units = {"current": "A", "voltage": "V", "soc": "%", "remaining_capacity": "Ah",
              "full_capacity": "Ah", "nominal_capacity": "Ah"}
-    for key in values:
+    for key, value in values.items():
         unit = units.get(key)
         if key.startswith("cell_") and key.removeprefix("cell_").isdigit():
             unit = "V"
-        if key.startswith("ntc_") or key.endswith("_temperature"):
+        if key.endswith("_voltage"):
+            unit = "V"
+        if key.startswith("ntc_") or key.endswith(("_temperature", "_c")):
             unit = "°C"
         if key.endswith("_mv"):
             unit = "mV"
@@ -376,7 +378,12 @@ def telemetry_discovery(client, topic, values, interval):
             config["device_class"] = "voltage"
         if "/parameters/" in topic or key == "current_raw":
             config["entity_category"] = "diagnostic"
-        client.publish(f"homeassistant/sensor/{DEVICE_ID}/up_{key}/config",
+        domain = "sensor"
+        if isinstance(value, bool):
+            domain = "binary_sensor"
+            config.update(value_template="{{ 'ON' if value_json." + key + " else 'OFF' }}",
+                          device_class="problem")
+        client.publish(f"homeassistant/{domain}/{DEVICE_ID}/up_{key}/config",
                        json.dumps(config), qos=1, retain=True)
 
 
@@ -408,6 +415,7 @@ def telemetry():
         discovered = {}
         next_params = 0
         first_sample = True
+        configured_cells = int(cfg.get("cell_count", 0))
 
         def publish_values(topic, values, interval):
             if not client.is_connected():
@@ -424,12 +432,16 @@ def telemetry():
                     stopped.wait(1)
                     continue
                 try:
-                    state = live_state(poll(port, "live"))
+                    state = live_state(poll(port, "live"), configured_cells)
                 except (TimeoutError, ValueError) as exc:
                     log.warning("Telemetrie: %s", exc)
                     client.publish(status, "offline", qos=1, retain=True)
                     stopped.wait(PUBLISH_INTERVAL)
                     continue
+                if first_sample or discovered.get(f"{base}/state") != set(state):
+                    for index in range(state["cell_count_published"] + 1, 17):
+                        client.publish(f"homeassistant/sensor/{DEVICE_ID}/up_cell_{index:02}/config",
+                                       b"", qos=1, retain=True)
                 if first_sample:
                     log.info("up_read: primul răspuns valid: %.2f V, %.2f%% SoC", state["voltage"], state["soc"])
                     first_sample = False
