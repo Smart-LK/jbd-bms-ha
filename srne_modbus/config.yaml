@@ -1,0 +1,32 @@
+name: SRNE Inverter MQTT
+version: "1.0.0"
+slug: srne_modbus
+url: https://github.com/Smart-LK/jbd-bms-ha
+description: SRNE HF2430S80-H via USB Modbus RTU, MQTT Discovery și control opțional.
+arch: [amd64, aarch64]
+init: false
+uart: true
+options:
+  serial_port: "/dev/ttyUSB0"
+  baud_rate: 9600
+  slave_id: 1
+  poll_interval: 10
+  mqtt_host: core-mosquitto
+  mqtt_port: 1883
+  mqtt_user: ""
+  mqtt_password: ""
+  device_id: srne_inverter
+  enable_writes: false
+  write_max_amps: 0
+schema:
+  serial_port: str
+  baud_rate: int(1200,115200)
+  slave_id: int(1,247)
+  poll_interval: int(5,300)
+  mqtt_host: str
+  mqtt_port: port
+  mqtt_user: str
+  mqtt_password: password
+  device_id: match(^[a-z0-9_]+$)
+  enable_writes: bool
+  write_max_amps: int(0,80)

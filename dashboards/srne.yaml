@@ -1,0 +1,24 @@
+title: Invertor SRNE
+views:
+  - title: Solar și baterie
+    path: srne
+    icon: mdi:solar-power
+    cards:
+      - type: entities
+        title: Putere și încărcare
+        entities:
+          - sensor.invertor_srne_pv_power
+          - sensor.invertor_srne_output_power
+          - sensor.invertor_srne_battery_charge_power
+          - sensor.invertor_srne_battery_voltage
+          - sensor.invertor_srne_battery_current
+          - sensor.invertor_srne_battery_soc
+          - sensor.invertor_srne_grid_charge_current
+          - sensor.invertor_srne_charge_limit
+      - type: history-graph
+        title: Producție vs consum
+        hours_to_show: 12
+        entities:
+          - sensor.invertor_srne_pv_power
+          - sensor.invertor_srne_output_power
+          - sensor.invertor_srne_battery_charge_power
