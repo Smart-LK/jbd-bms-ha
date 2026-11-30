@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-jbd_bms_mqtt.py  v2.3.2  -  JBD SRNE Broadcast Pasiv -> MQTT
+jbd_bms_mqtt.py  v2.3.3  -  JBD SRNE Broadcast Pasiv -> MQTT
 ============================================================
 Port confirmat: /dev/ttyUSB1 @ 19200 bps, MOD PASIV (fara TX)
 
@@ -210,7 +210,7 @@ def publish_discovery(client: mqtt.Client):
 
 def main():
     log.info("=" * 60)
-    log.info("  JBD BMS MQTT Bridge v2.3.2")
+    log.info("  JBD BMS MQTT Bridge v2.3.3")
     log.info("  Protocol: JBD-SRNE broadcast pasiv (FC=0x45, 10 bytes)")
     log.info(f"  Port: {SERIAL_PORT} @ {BAUD_RATE} bps")
     log.info("  MOD PASIV - nu se trimite nimic pe port!")
@@ -394,6 +394,16 @@ def telemetry_name(key):
     return key.replace("_", " ").capitalize()
 
 
+def display_precision(key, unit):
+    if unit == "V":
+        is_cell = (key.startswith("cell_") and
+                   (key[5:].isdigit() or key.endswith("_voltage")))
+        return 3 if is_cell else 1
+    if unit in {"°C", "mV", "s", "ms", "%", "A", "Ah"}:
+        return 0
+    return None
+
+
 def telemetry_discovery(client, topic, values, interval):
     units = {"current": "A", "voltage": "V", "soc": "%", "soh": "%", "remaining_capacity": "Ah",
              "full_capacity": "Ah", "nominal_capacity": "Ah"}
@@ -426,6 +436,9 @@ def telemetry_discovery(client, topic, values, interval):
         }
         if unit:
             config["unit_of_measurement"] = unit
+        precision = display_precision(key, unit)
+        if precision is not None:
+            config["suggested_display_precision"] = precision
         if unit == "°C":
             config.update(device_class="temperature", state_class="measurement")
         if key == "current":

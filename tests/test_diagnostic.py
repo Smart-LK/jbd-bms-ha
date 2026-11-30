@@ -38,3 +38,19 @@ class DiagnosticTests(unittest.TestCase):
             bridge.capture()
             self.assertTrue(any("01 02" in line for line in logs.output))
             mqtt.assert_not_called()
+
+    def test_telemetry_discovery_display_precision(self):
+        import json
+        from unittest.mock import Mock
+
+        client = Mock()
+        fields = {"voltage": 29.74, "pack_ov_alarm_v": 31.95, "cell_01": 3.306,
+                  "cell_avg_voltage": 3.3062, "cell_delta_mv": 34, "ntc_min": 20.8,
+                  "charge_oc_protection_recovery_delay_s": 60, "soc": 40.26,
+                  "current": 6.65, "full_capacity": 300, "cycles": 84}
+        bridge.telemetry_discovery(client, "test/state", fields, 10)
+        configs = {args[0].split('/')[-2].removeprefix('up_'): json.loads(args[1])
+                   for args, kwargs in client.publish.call_args_list}
+        self.assertEqual([configs[k].get("suggested_display_precision") for k in fields],
+                         [1, 1, 3, 3, 0, 0, 0, 0, 0, 0, None])
+        self.assertEqual(configs["current"]["value_template"], "{{ value_json.current }}")

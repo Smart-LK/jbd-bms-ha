@@ -1,5 +1,8 @@
 # JBD BMS MQTT HA Addon - Changelog
 
+## [2.3.3]
+- Precizie de afișare prin MQTT Discovery: celule 3 zecimale, alte tensiuni în V 1, restul unităților suportate 0. Valorile MQTT nu sunt rotunjite.
+
 ## [2.3.2]
 - Praguri și stări pentru pachet, supracurent și SoC, plus limite raportate de BMS și nume MQTT în română. Citire exclusivă.
 
