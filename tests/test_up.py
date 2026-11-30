@@ -61,13 +61,21 @@ class UPTests(unittest.TestCase):
         data[87] = 0
         self.assertNotIn("ntc_min", live_state(data))
 
+    def test_current_signed_and_crosses_high_word_boundary(self):
+        data = bytearray(140)
+        data[67] = 9
+        for raw, amps in [(299493, -5.07), (300000, 0), (300672, 6.72), (327680, 276.8)]:
+            with self.subTest(raw=raw):
+                data[4:8] = raw.to_bytes(4, "big")
+                self.assertEqual(live_state(data)["current"], amps)
+
     def test_decode(self):
         data = bytearray(140)
-        for offset, value in [(0, 2937), (6, 37349), (8, 4543), (10, 13631),
+        for offset, value in [(0, 2937), (4, 4), (6, 37349), (8, 4543), (10, 13631),
                               (12, 30000), (14, 30000), (36, 84), (66, 9), (68, 3260)]:
             data[offset:offset + 2] = value.to_bytes(2, "big")
         state = live_state(data)
         self.assertEqual((state["voltage"], state["soc"], state["cell_01"]), (29.37, 45.43, 3.26))
-        self.assertNotIn("current", state)
+        self.assertEqual(state["current"], -5.07)
         self.assertEqual(parameter_state("system_pack", bytes.fromhex("000000000e100032")),
                          {"balance_activation_mv": 3600, "balance_delta_mv": 50})
