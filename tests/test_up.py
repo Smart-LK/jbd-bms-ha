@@ -50,6 +50,17 @@ class UPTests(unittest.TestCase):
             poll(port, "write")
         self.assertEqual(len(port.sent), 1)
 
+    def test_temperature_decode(self):
+        data = bytearray(140)
+        for offset, value in [(16, 721), (18, 728), (66, 9), (86, 3),
+                              (88, 712), (90, 713), (92, 710)]:
+            data[offset:offset + 2] = value.to_bytes(2, "big")
+        state = live_state(data)
+        self.assertEqual((state["ntc_min"], state["ntc_01"], state["mos_temperature"],
+                          state["ambient_temperature"]), (21.0, 21.2, 22.1, 22.8))
+        data[87] = 0
+        self.assertNotIn("ntc_min", live_state(data))
+
     def test_decode(self):
         data = bytearray(140)
         for offset, value in [(0, 2937), (6, 37349), (8, 4543), (10, 13631),

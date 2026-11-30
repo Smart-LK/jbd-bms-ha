@@ -1,5 +1,8 @@
 # JBD BMS MQTT HA Addon - Changelog
 
+## [2.2.0]
+- Adaugă sondele NTC, temperatura minimă, MOS și ambient, plus log de pornire și confirmarea primului răspuns valid în up_read.
+
 ## [2.1.0]
 - Adaugă `up_read`: telemetrie UP16S015 și subset de parametri prin cereri 0x78 fixate, cu CRC verificat și MQTT Discovery. Fără 0x79.
 

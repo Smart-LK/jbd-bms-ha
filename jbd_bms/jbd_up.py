@@ -69,6 +69,16 @@ def live_state(data):
     }
     for index in range(cells):
         state[f"cell_{index + 1:02}"] = word(data, 68 + 2 * index) / 1000
+    # Observed ES-UP values: 712 -> 21.2 C, 721 -> 22.1 C.
+    if word(data, 86) == 3:
+        probes = [(word(data, 88 + 2 * i) - 500) / 10 for i in range(3)]
+        if all(-50 <= value <= 125 for value in probes):
+            state.update({f"ntc_{i + 1:02}": value for i, value in enumerate(probes)})
+            state["ntc_min"] = min(probes)
+    for key, offset in (("mos_temperature", 16), ("ambient_temperature", 18)):
+        value = (word(data, offset) - 500) / 10
+        if -50 < value <= 125:
+            state[key] = value
     return state
 
 

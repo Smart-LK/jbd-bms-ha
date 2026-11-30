@@ -1,6 +1,6 @@
 # JBD BMS MQTT — diagnostic cablat pe HAOS
 
-## Telemetrie și parametri în HA (2.1.0)
+## Telemetrie și parametri în HA (2.2.0)
 
 Pentru UP16S015 cu **9 celule**, RS485-2 la **19200 8N1**, adresa de fir `0x01`, setează portul USB și datele Mosquitto, apoi:
 
@@ -11,13 +11,13 @@ publish_interval: 10
 read_parameters: true
 ```
 
-Oprește JBD Tools și orice alt poller extern înainte de pornire. `up_read` transmite numai patru cereri `0x78` dintr-o listă fixă. Telemetria este citită la fiecare ciclu; cu `read_parameters: true`, cele trei blocuri de parametri sunt citite la pornire, apoi aproximativ la fiecare cinci minute. Sunt publicate în MQTT Discovery tensiunea pachetului, SoC, capacitățile, ciclurile, celulele și un subset de parametri validați (praguri de supratensiune pe celulă, praguri de balans, capacități). Curentul rămâne brut pentru diagnostic până când conversia este verificată la zero și în încărcare. Cadrele cu adresă, interval, lungime sau CRC greșit nu produc date noi.
+Oprește JBD Tools și orice alt poller extern înainte de pornire. `up_read` transmite numai patru cereri `0x78` dintr-o listă fixă. Telemetria este citită la fiecare ciclu; cu `read_parameters: true`, cele trei blocuri de parametri sunt citite la pornire, apoi aproximativ la fiecare cinci minute. Sunt publicate în MQTT Discovery tensiunea pachetului, SoC, capacitățile, ciclurile, celulele, temperaturile NTC (inclusiv minimul), MOS, ambient și un subset de parametri validați (praguri de supratensiune pe celulă, praguri de balans, capacități). Curentul rămâne brut pentru diagnostic până când conversia este verificată la zero și în încărcare. Cadrele cu adresă, interval, lungime sau CRC greșit nu produc date noi.
 
 Nu există comenzi MQTT de scriere, acces arbitrar la registre sau transmisii `0x79`. Confirmările observate în ES-UP nu sunt suficiente pentru a garanta că un singur parametru se schimbă; o scriere a capacității nominale a coincis cu schimbarea capacității maxime raportate. Modurile pasive de mai jos rămân disponibile și nu transmit nimic pe serial.
 
 ## Prima probă pe Dell Wyse
 
-1. În HAOS, adaugă `https://github.com/Smart-LK/jbd-bms-ha#arena/6dd5d447-jbd-bms-ha` în **Settings → Add-ons → Add-on Store → ⋮ → Repositories**. Sufixul `#arena/...` selectează ramura publicată; URL-ul fără sufix folosește ramura implicită. Oprește vechiul add-on local ca să eliberezi portul, apoi instalează 2.1.0 din acest depozit. Dacă HA afișează deja 7.1.0, 2.1.0 nu va fi oferită ca upgrade. Salvează setările înainte de dezinstalare/reinstalare.
+1. În HAOS, adaugă `https://github.com/Smart-LK/jbd-bms-ha#arena/6dd5d447-jbd-bms-ha` în **Settings → Add-ons → Add-on Store → ⋮ → Repositories**. Sufixul `#arena/...` selectează ramura publicată; URL-ul fără sufix folosește ramura implicită. Oprește vechiul add-on local ca să eliberezi portul, apoi instalează 2.2.0 din acest depozit. Dacă HA afișează deja 7.1.0, 2.2.0 nu va fi oferită ca upgrade. Salvează setările înainte de dezinstalare/reinstalare.
 2. Conectează adaptorul USB–RS485 confirmat la **RS485-2**, verificând A2/B2/GNDB după pinout-ul plăcii, nu după eticheta carcasei sau un pinout de RS232. În **Settings → System → Hardware**, identifică adaptorul. Setează `serial_port_by_id: /dev/serial/by-id/...` dacă există; altfel setează `serial_port` la dispozitivul real. Oprește orice alt program care folosește același adaptor.
 3. Selectează `mode: capture`, `baud_rate: 19200`, `capture_seconds: 60`. Dezactivează **Watchdog** și **Start on boot** pentru proba manuală. Pornește add-on-ul, apoi copiază logul din fila **Log**, inclusiv eventualele erori. Captura se termină singură și nu cere MQTT. Liniile `RX` au timpul UTC al citirii blocului; o linie nu reprezintă neapărat un cadru. Dacă logul se trunchiază, repetă cu o durată mai mică.
 4. Dacă nu apare trafic, nu concluziona că portul nu funcționează: poate fi inactiv fără master. Verifică adaptorul și cablarea, apoi repetă separat la **9600 8N1**: rezumatul atașat indică read/write cu JBD-TOOLS-R pe RJ45-ul din mijloc la 9600, în timp ce cererea și logul istoric indică 19200 pentru captura pasivă. Notează modelul, firmware-ul, mufa și DIP-urile pentru fiecare probă.
@@ -37,3 +37,7 @@ Căutarea pe GitLab și în Home Assistant Community nu a identificat o integrar
 **Ordinea testelor:** (1) captură fără JBD Tools, cu valorile afișate de BMS notate la același moment; (2) captură cu un adaptor de monitorizare RX separat și JBD Tools ca unic master, mai întâi citire live, apoi citire parametri; (3) identifică cererile/răspunsurile, lungimile și CRC-ul, apoi validează offset-urile/unitățile pe mai multe valori înainte de a publica telemetrie; (4) numai după validare și backup, testează pe banc un parametru necritic, cu citire înainte/după și restaurare verificată. Nu modifica protecții, MOS, calibrare sau limite pe bateria în exploatare pentru a deduce protocolul. Logul RS485 vede ambele sensuri pe pereche, dar nu etichetează emițătorul; notează momentul fiecărei acțiuni în JBD Tools.
 
 Dacă RS485-2 nu oferă telemetria necesară, următoarea opțiune este **UART-ul modulului Bluetooth**. Confirmă pinout-ul, nivelul logic și formatul cadrelor înainte de înlocuirea modulului. Nu conecta RS485 sau RS232 direct la UART TTL și nu presupune că portul vorbește `DD/A5/77` până nu ai o captură.
+
+## Invertorul SRNE All-in-One: conexiune separată
+
+[SRNE Hybrid Inverter Monitor](https://github.com/shakthisachintha/SRNE-Hybrid-Inverter-Monitor) folosește Modbus RTU direct la invertor. Modelele listate explicit sunt HF2430S80-H și HF2430U80-H; pentru HF2450S80H/SMX II harta rămâne de verificat. Registri de citire candidați pentru diagnostic solar: PV W `0x0109`, putere ieșire W `0x021B`, tensiune baterie `0x0101` (0,1 V), maxim curent încărcare `0xE20A` (0,1 A). Ultimul este o setare a invertorului, nu o măsură a limitei negociate cu BMS. Nu folosi această hartă pe portul RS485-2 al JBD. Invertorul necesită propriul port serial, configurat și verificat independent; add-on-ul JBD nu trimite comenzi către invertor.
