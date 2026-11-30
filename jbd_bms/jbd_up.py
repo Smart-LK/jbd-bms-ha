@@ -65,6 +65,7 @@ def live_state(data):
         "full_capacity": word(data, 12) / 100,
         "nominal_capacity": word(data, 14) / 100,
         "cycles": word(data, 36),
+        "current": (int.from_bytes(data[4:8], "big") - 300_000) / 100,
         "current_raw": word(data, 6),
     }
     for index in range(cells):

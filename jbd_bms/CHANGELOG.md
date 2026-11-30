@@ -1,5 +1,8 @@
 # JBD BMS MQTT HA Addon - Changelog
 
+## [2.3.0]
+- Publică `Current` în amperi din câmpul UP de 32 biți; păstrează `Current raw` pentru diagnostic.
+
 ## [2.2.0]
 - Adaugă sondele NTC, temperatura minimă, MOS și ambient, plus log de pornire și confirmarea primului răspuns valid în up_read.
 
