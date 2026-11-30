@@ -81,8 +81,8 @@ class UPTests(unittest.TestCase):
         state = live_state(data)
         self.assertEqual((state["voltage"], state["soc"], state["cell_01"]), (29.37, 45.43, 3.26))
         self.assertEqual(state["current"], -5.07)
-        self.assertEqual(parameter_state("system_pack", bytes.fromhex("000000000e100032")),
-                         {"balance_activation_mv": 3600, "balance_delta_mv": 50})
+        params = parameter_state("system_pack", bytes.fromhex("000000000e100032") + bytes(126))
+        self.assertEqual((params["balance_activation_mv"], params["balance_delta_mv"]), (3600, 50))
 
     def test_cell_configuration_and_variable_telemetry(self):
         for count, length in [(9, 140), (16, 162)]:
@@ -256,3 +256,17 @@ class UPTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench_charge_oc2_test(Port([]), None, 185)
             wire.assert_not_called()
+
+    def test_system_identity_and_dates(self):
+        record = bytearray(134)
+        record[16:28] = b"UP16S0151234"
+        record[46:52] = bytes.fromhex("07e8 000c 0005")
+        record[52:59] = b"JBDTEST"
+        record[82:88] = bytes.fromhex("07e8 0002 001c")
+        record[88:93] = b"12345"
+        result = parameter_state("system_pack", record)
+        self.assertEqual([result[key] for key in ("bms_model", "bms_serial", "pack_serial",
+                          "pack_barcode", "bms_manufactured", "pack_manufactured")],
+                         ["UP16S015", "UP16S0151234", "JBDTEST", "12345", "2024-12-05", "2024-02-28"])
+        record[86:88] = bytes(2)
+        self.assertNotIn("pack_manufactured", parameter_state("system_pack", record))

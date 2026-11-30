@@ -345,6 +345,15 @@ def capture():
 
 def telemetry_name(key):
     names = {
+        "bms_serial": "Serie BMS", "pack_serial": "Serie acumulator", "pack_barcode": "Cod de bare acumulator",
+        "bms_model": "Model BMS", "bms_manufactured": "Data fabricației BMS",
+        "pack_manufactured": "Data fabricației acumulatorului", "balance_mode_code": "Cod mod balansare",
+        "can_protocol_code": "Cod protocol CAN", "rs485_protocol_code": "Cod protocol RS485",
+        "standby_sleep_mv": "Prag tensiune repaus", "standby_sleep_delay_min": "Întârziere repaus",
+        "full_charge_calibration_v": "Tensiune calibrare încărcare completă",
+        "full_charge_calibration_ma": "Curent calibrare încărcare completă",
+        "cycle_damping_factor": "Factor amortizare cicluri", "cycle_coefficient_pct": "Coeficient cicluri",
+        "total_charged_ah": "Sarcină totală încărcată", "total_discharged_ah": "Sarcină totală descărcată",
         "clock_delta_seconds_s": "Diferență ceas BMS − HA",
         "voltage": "Tensiune pachet", "current": "Curent", "power_w": "Putere baterie", "current_raw": "Curent brut",
         "soc": "Stare de încărcare (SoC)", "soh": "Stare de sănătate (SoH)", "cycles": "Cicluri",
@@ -423,7 +432,7 @@ def telemetry_unit(key):
         unit = "ms"
     elif key.endswith("_ah"):
         unit = "Ah"
-    for suffix, symbol in (("_v", "V"), ("_a", "A"), ("_s", "s"), ("_pct", "%"), ("_w", "W")):
+    for suffix, symbol in (("_v", "V"), ("_a", "A"), ("_s", "s"), ("_pct", "%"), ("_w", "W"), ("_ma", "mA"), ("_delay_min", "min")):
         if key.endswith(suffix):
             unit = symbol
     return unit
@@ -458,6 +467,8 @@ def telemetry_discovery(client, topic, values, interval):
             config["suggested_display_precision"] = precision
         if unit == "°C":
             config.update(device_class="temperature", state_class="measurement")
+        if key in {"bms_manufactured", "pack_manufactured"}:
+            config["device_class"] = "date"
         if key == "current":
             config.update(device_class="current", state_class="measurement")
         if unit == "V":
@@ -666,8 +677,9 @@ def telemetry():
                             param_read_log.failed(block, exc, now)
                             continue
                         param_read_log.recovered(block)
-                        next_params[block] = now + 900
-                        publish_values(f"{base}/parameters/{block}", values, 900)
+                        refresh = 900 if block == "performance" else 6 * 3600
+                        next_params[block] = now + refresh
+                        publish_values(f"{base}/parameters/{block}", values, refresh)
                 try:
                     bench_requested, target, generation = bench_requests.get_nowait()
                 except Empty:

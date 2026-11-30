@@ -1,7 +1,7 @@
 """ES-UP reads and explicit RTC sync on UP16S015 RS485-2."""
 import time
 import struct
-from datetime import datetime
+from datetime import date, datetime
 
 
 def crc16_modbus(data):
@@ -210,10 +210,36 @@ def parameter_state(block, data):
             values[f"{prefix}_protection_recovery_delay_s"] = word(data, offset + 4)
         return values
     if block == "system_pack":
-        return {"balance_activation_mv": word(data, 4), "balance_delta_mv": word(data, 6)}
+        if len(data) != BLOCKS[block][1]:
+            raise ValueError("Lungime System / PACK invalidă")
+        values = {"balance_activation_mv": word(data, 4), "balance_delta_mv": word(data, 6),
+                  "full_charge_calibration_v": word(data, 12) / 100,
+                  "full_charge_calibration_ma": word(data, 14),
+                  "standby_sleep_mv": word(data, 120), "standby_sleep_delay_min": word(data, 122),
+                  "balance_mode_code": word(data, 124), "can_protocol_code": word(data, 118),
+                  "rs485_protocol_code": word(data, 126)}
+        for key, start in (("bms_serial", 16), ("pack_serial", 52), ("pack_barcode", 88)):
+            text = data[start:start + 30].split(b"\0", 1)[0].strip()
+            if text and all(32 <= byte <= 126 for byte in text):
+                values[key] = text.decode("ascii")
+        serial_number = values.get("bms_serial", "")
+        model_prefix = serial_number[:8]
+        if model_prefix.startswith("UP16S") and len(model_prefix) == 8 and model_prefix[5:].isdigit():
+            values["bms_model"] = model_prefix
+        for key, start in (("bms_manufactured", 46), ("pack_manufactured", 82)):
+            try:
+                values[key] = date(*(word(data, start + i) for i in (0, 2, 4))).isoformat()
+            except ValueError:
+                pass
+        return values
     if block == "system_capacity":
+        if len(data) != BLOCKS[block][1]:
+            raise ValueError("Lungime System / capacitate invalidă")
         return {"nominal_capacity_ah": word(data, 0) / 100,
-                "full_capacity_ah": word(data, 2) / 100}
+                "full_capacity_ah": word(data, 2) / 100,
+                "cycle_damping_factor": word(data, 12), "cycle_coefficient_pct": word(data, 14),
+                "total_charged_ah": int.from_bytes(data[16:20], "big") / 10,
+                "total_discharged_ah": int.from_bytes(data[20:24], "big") / 10}
     raise ValueError(f"Bloc parametri necunoscut: {block}")
 
 

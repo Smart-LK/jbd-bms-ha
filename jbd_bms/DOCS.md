@@ -66,3 +66,7 @@ Restaurarea cere treapta 1 = 150 A și OC2 inițial = 175 A. O singură comandă
 ### Ritmul de citire
 
 `publish_interval: 1` țintește un cadru live pe secundă. Un timeout sau citirea unui alt bloc poate întârzia ciclul; portul are un singur proprietar. Pragurile configurației se citesc la pornire și la circa 15 minute cu `read_parameters: true`; alarmele și protecțiile **active** rămân în cadrul live. Add-on-ul citește intervalele fixe JBD `0x78` din capturi, nu folosește un număr arbitrar de registre și nu presupune că limita Modbus FC03 se aplică funcției proprietare. `Putere baterie` este puterea instantanee calculată din tensiune și curent, nu energie acumulată.
+
+### Identificare acumulator și BMS
+
+Cu `read_parameters: true`, blocurile System se citesc la pornire și apoi la aproximativ 6 ore. Panoul MQTT arată modelul extras din codul BMS, seriile, codul de bare, datele de fabricație și câmpurile System validate. Câmpurile de text invalide și datele necompletate nu sunt publicate. Seriile sunt publicate către brokerul configurat; nu distribui loguri sau capturi cu identificatori dacă nu este necesar. Pragurile Performance rămân la 15 minute. SoC-ul live rămâne în cadrul rapid. Scrierea SoC nu este activată: capturile confirmă citirea SoC, nu registrul sau efectele scrierii.
