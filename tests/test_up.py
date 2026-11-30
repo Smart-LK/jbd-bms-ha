@@ -240,3 +240,19 @@ class UPTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench_charge_oc2_test(port, None)
             wire.assert_not_called()
+
+    def test_restore_oc2_from_175_to_180(self):
+        from unittest.mock import patch
+        from jbd_up import bench_charge_oc2_test
+        before = bytearray(208)
+        before[54:56] = (1500).to_bytes(2, "big")
+        before[62:64] = (1750).to_bytes(2, "big")
+        after = bytearray(before)
+        after[62:64] = (1800).to_bytes(2, "big")
+        with patch("jbd_up.poll", side_effect=[before, after]), patch("jbd_up.exchange") as wire:
+            self.assertEqual(bench_charge_oc2_test(Port([]), None, 180)["after_a"], 180)
+            self.assertEqual(wire.call_args.args[1][:-2], bytes.fromhex("01 79 18 3e 18 40 00 06 24 4a 42 44 07 08"))
+        with patch("jbd_up.poll") as wire:
+            with self.assertRaises(ValueError):
+                bench_charge_oc2_test(Port([]), None, 185)
+            wire.assert_not_called()

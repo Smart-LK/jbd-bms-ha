@@ -346,7 +346,7 @@ def capture():
 def telemetry_name(key):
     names = {
         "clock_delta_seconds_s": "Diferență ceas BMS − HA",
-        "voltage": "Tensiune pachet", "current": "Curent", "current_raw": "Curent brut",
+        "voltage": "Tensiune pachet", "current": "Curent", "power_w": "Putere baterie", "current_raw": "Curent brut",
         "soc": "Stare de încărcare (SoC)", "soh": "Stare de sănătate (SoH)", "cycles": "Cicluri",
         "remaining_capacity": "Capacitate rămasă", "full_capacity": "Capacitate maximă",
         "nominal_capacity": "Capacitate nominală", "full_capacity_ah": "Capacitate maximă (parametru)",
@@ -423,7 +423,7 @@ def telemetry_unit(key):
         unit = "ms"
     elif key.endswith("_ah"):
         unit = "Ah"
-    for suffix, symbol in (("_v", "V"), ("_a", "A"), ("_s", "s"), ("_pct", "%")):
+    for suffix, symbol in (("_v", "V"), ("_a", "A"), ("_s", "s"), ("_pct", "%"), ("_w", "W")):
         if key.endswith(suffix):
             unit = symbol
     return unit
@@ -509,10 +509,14 @@ def telemetry():
     tz = ZoneInfo(cfg.get("clock_timezone", "Europe/Bucharest"))
     clock_requests = Queue(maxsize=1)
     bench_enabled = cfg.get("enable_bench_param_test", False)
-    bench_used = Event()
     bench_requests = Queue(maxsize=1)
     bench_topic = f"{base}/bench/charge_oc2/set"
+    arm_topic = f"{base}/bench/arm"
     bench_discovery = f"homeassistant/button/{DEVICE_ID}/up_bench_charge_oc2/config"
+    restore_discovery = f"homeassistant/button/{DEVICE_ID}/up_bench_restore_oc2/config"
+    arm_discovery = f"homeassistant/switch/{DEVICE_ID}/up_bench_arm/config"
+    arm_deadline = 0.0
+    link_generation = object()
     clock_topic = f"{base}/clock/sync"
     clock_discovery = f"homeassistant/button/{DEVICE_ID}/up_clock_sync/config"
     stopped = Event()
@@ -528,16 +532,27 @@ def telemetry():
         else:
             log.info("up_read: MQTT conectat")
             client.publish(status, "offline", qos=1, retain=True)
+            device = {"identifiers": [DEVICE_ID], "name": DEVICE_NAME}
             if bench_enabled:
-                client.publish(bench_discovery, json.dumps({
-                    "name": "Banc: test OC2 încărcare 180 → 175 A", "unique_id": f"{DEVICE_ID}_up_bench_charge_oc2",
-                    "device": {"identifiers": [DEVICE_ID], "name": DEVICE_NAME},
-                    "availability_topic": status, "command_topic": bench_topic,
-                    "payload_press": "TEST_180_TO_175_ON_BENCH", "retain": False,
+                client.publish(f"{arm_topic}/state", "OFF", qos=1, retain=True)
+                client.publish(arm_discovery, json.dumps({
+                    "name": "Permite o scriere BMS (60 s)", "unique_id": f"{DEVICE_ID}_up_bench_arm",
+                    "device": device, "availability_topic": status, "command_topic": f"{arm_topic}/set",
+                    "state_topic": f"{arm_topic}/state", "retain": False,
                 }), qos=1, retain=True)
-                client.subscribe(bench_topic, qos=0)
+                for topic, key, label, payload in (
+                    (bench_discovery, "up_bench_charge_oc2", "Banc: test OC2 încărcare 180 → 175 A", "TEST_180_TO_175_ON_BENCH"),
+                    (restore_discovery, "up_bench_restore_oc2", "Banc: restaurează OC2 la 180 A", "RESTORE_175_TO_180_ON_BENCH"),
+                ):
+                    client.publish(topic, json.dumps({
+                        "name": label, "unique_id": f"{DEVICE_ID}_{key}", "device": device,
+                        "availability_topic": status, "command_topic": bench_topic,
+                        "payload_press": payload, "retain": False,
+                    }), qos=1, retain=True)
+                client.subscribe([(bench_topic, 0), (f"{arm_topic}/set", 0)])
             else:
-                client.publish(bench_discovery, b"", qos=1, retain=True)
+                for topic in (bench_discovery, restore_discovery, arm_discovery):
+                    client.publish(topic, b"", qos=1, retain=True)
             if rtc_enabled:
                 client.publish(clock_discovery, json.dumps({
                     "name": "Sincronizează ceasul BMS", "unique_id": f"{DEVICE_ID}_up_clock_sync",
@@ -550,18 +565,32 @@ def telemetry():
                 client.publish(clock_discovery, b"", qos=1, retain=True)
 
     def received(client, userdata, message):
-        if (bench_enabled and not bench_used.is_set() and message.topic == bench_topic
-                and not message.retain and message.payload == b"TEST_180_TO_175_ON_BENCH"):
-            try:
-                bench_requests.put_nowait(time.monotonic())
-            except Full:
-                log.warning("Există deja o cerere de test OC2")
+        nonlocal arm_deadline
+        if bench_enabled and not message.retain:
+            now = time.monotonic()
+            if message.topic == f"{arm_topic}/set" and message.payload in (b"ON", b"OFF"):
+                armed = message.payload == b"ON"
+                arm_deadline = now + 60 if armed else 0
+                client.publish(f"{arm_topic}/state", "ON" if armed else "OFF", qos=1, retain=True)
+            elif message.topic == bench_topic and now < arm_deadline:
+                target = {b"TEST_180_TO_175_ON_BENCH": 175, b"RESTORE_175_TO_180_ON_BENCH": 180}.get(message.payload)
+                if target is not None:
+                    try:
+                        bench_requests.put_nowait((now, target, link_generation))
+                    except Full:
+                        log.warning("Există deja o cerere de scriere OC2")
         if rtc_enabled and message.topic == clock_topic and not message.retain and message.payload == b"SYNC":
             try:
                 clock_requests.put_nowait(time.monotonic())
             except Full:
                 log.warning("Există deja o cerere de sincronizare")
 
+    def disconnected(client, userdata, flags, reason, properties):
+        nonlocal arm_deadline, link_generation
+        arm_deadline = 0
+        link_generation = object()
+
+    client.on_disconnect = disconnected
     client.on_connect = connected
     client.on_message = received
 
@@ -592,6 +621,10 @@ def telemetry():
                 if not client.is_connected():
                     stopped.wait(1)
                     continue
+                cycle_started = time.monotonic()
+                if arm_deadline and cycle_started >= arm_deadline:
+                    arm_deadline = 0
+                    client.publish(f"{arm_topic}/state", "OFF", qos=1, retain=True)
                 try:
                     state = live_state(poll(port, "live"), configured_cells)
                 except (TimeoutError, ValueError) as exc:
@@ -633,23 +666,24 @@ def telemetry():
                             param_read_log.failed(block, exc, now)
                             continue
                         param_read_log.recovered(block)
-                        next_params[block] = now + 300
-                        publish_values(f"{base}/parameters/{block}", values, 300)
+                        next_params[block] = now + 900
+                        publish_values(f"{base}/parameters/{block}", values, 900)
                 try:
-                    bench_requested = bench_requests.get_nowait()
+                    bench_requested, target, generation = bench_requests.get_nowait()
                 except Empty:
                     pass
                 else:
-                    if (not bench_used.is_set() and not stopped.is_set() and client.is_connected()
-                            and time.monotonic() - bench_requested <= 15):
-                        bench_used.set()
+                    if (generation is link_generation and not stopped.is_set() and client.is_connected()
+                            and time.monotonic() < arm_deadline and time.monotonic() - bench_requested <= 15):
+                        arm_deadline = 0
+                        client.publish(f"{arm_topic}/state", "OFF", qos=1, retain=True)
                         try:
-                            bench_result = bench_charge_oc2_test(port, lambda line: log.info("OC2 %s", line))
+                            bench_result = bench_charge_oc2_test(port, lambda line: log.info("OC2 %s", line), target_a=target)
                             next_params["performance"] = 0
                             log.info("Test OC2: %s", bench_result)
                         except (OSError, ValueError) as exc:
                             bench_result = {"status": "unconfirmed"}
-                            log.warning("Test OC2 neconfirmat; verifică în ES-UP, fără retry: %s", exc)
+                            log.warning("Test OC2 neconfirmat; verifică valoarea recitită, fără retry: %s", exc)
                     else:
                         bench_result = {"status": "rejected"}
                     client.publish(f"{base}/bench/charge_oc2/result", json.dumps(bench_result), qos=1)
@@ -673,7 +707,7 @@ def telemetry():
                     else:
                         result = {"status": "expired"}
                     client.publish(f"{base}/clock/result", json.dumps(result), qos=1)
-                stopped.wait(PUBLISH_INTERVAL)
+                stopped.wait(max(0, PUBLISH_INTERVAL - (time.monotonic() - cycle_started)))
         finally:
             try:
                 if client.is_connected():

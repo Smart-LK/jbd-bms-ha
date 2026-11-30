@@ -139,6 +139,7 @@ def live_state(data, configured_cells=0):
         "discharge_voltage_limit_v": word(data, 62) / 10,
         "discharge_current_limit_a": word(data, 64) / 10,
     }
+    state["power_w"] = round(state["voltage"] * state["current"], 2)
     used = configured_cells or cells
     mv = [word(data, 68 + 2 * index) for index in range(used)]
     state.update({f"cell_{i + 1:02}": value / 1000 for i, value in enumerate(mv)})
@@ -216,13 +217,17 @@ def parameter_state(block, data):
     raise ValueError(f"Bloc parametri necunoscut: {block}")
 
 
-def bench_charge_oc2_test(port, trace):
-    """One fixed bench transition using the captured ES-UP register layout."""
+def bench_charge_oc2_test(port, trace, target_a=175):
+    """Only the verified OC2 register and the two bench values are allowed."""
+    if type(target_a) is not int or target_a not in (175, 180):
+        raise ValueError("Sunt permise doar valorile 175 A și 180 A")
+    target = target_a * 10
+    expected = 1800 if target_a == 175 else 1750
     before = poll(port, "performance")
-    if word(before, 62) != 1800 or word(before, 54) != 1500:
-        raise ValueError("Proba cere OC2 = 180 A și protecția treapta 1 = 150 A")
+    if word(before, 62) != expected or word(before, 54) != 1500:
+        raise ValueError(f"Proba cere OC2 inițial = {expected / 10:g} A și treapta 1 = 150 A")
     prefix = bytes.fromhex("01 79 18 3e 18 40")
-    command = prefix + bytes.fromhex("00 06 24 4a 42 44") + (1750).to_bytes(2, "big")
+    command = prefix + bytes.fromhex("00 06 24 4a 42 44") + target.to_bytes(2, "big")
     command += crc16_modbus(command).to_bytes(2, "little")
     acknowledged = False
     try:
@@ -232,7 +237,7 @@ def bench_charge_oc2_test(port, trace):
         pass  # Never resend; inspect actual state even without ACK.
     after = poll(port, "performance")
     if after[:62] != before[:62] or after[64:] != before[64:]:
-        raise ValueError("Alți octeți Performance s-au schimbat; verifică în ES-UP")
-    if word(after, 62) != 1750:
-        raise ValueError(f"Pragul recitit este {word(after, 62) / 10:g} A, nu 175 A")
-    return {"status": "confirmed", "ack": acknowledged, "before_a": 180, "after_a": 175}
+        raise ValueError("Alți octeți Performance s-au schimbat; verifică blocul Performance înainte de reconectare")
+    if word(after, 62) != target:
+        raise ValueError(f"Pragul recitit este {word(after, 62) / 10:g} A, nu {target_a} A")
+    return {"status": "confirmed", "ack": acknowledged, "before_a": expected / 10, "after_a": target_a}

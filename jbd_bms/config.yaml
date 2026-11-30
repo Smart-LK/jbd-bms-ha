@@ -43,7 +43,7 @@ schema:
   clock_timezone: str
   cell_count: int(0,16)
   capture_seconds: int(1,300)
-  publish_interval: int(5,300)
+  publish_interval: int(1,300)
   mqtt_host: str
   mqtt_port: int(1,65535)
   mqtt_user: str
