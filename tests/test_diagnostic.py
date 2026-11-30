@@ -72,3 +72,22 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(config["unit_of_measurement"], "s")
         self.assertEqual(config["value_template"], "{{ value_json.clock_delta_seconds_s }}")
         self.assertEqual(config["expire_after"], 180)
+
+    def test_parameter_timeouts_only_warn_when_persistent(self):
+        from unittest.mock import Mock
+        logger = Mock()
+        tracker = bridge.ParameterReadLog(logger)
+        error = TimeoutError("no reply")
+        tracker.failed("performance", error, 0)
+        tracker.failed("system_capacity", error, 30)
+        tracker.failed("performance", error, 30)
+        logger.warning.assert_not_called()
+        tracker.failed("performance", error, 60)
+        tracker.failed("performance", error, 90)
+        logger.warning.assert_called_once()
+        tracker.failed("performance", error, 360)
+        self.assertEqual(logger.warning.call_count, 2)
+        tracker.recovered("performance")
+        logger.info.assert_called_once()
+        tracker.failed("performance", error, 390)
+        self.assertEqual(logger.warning.call_count, 2)
