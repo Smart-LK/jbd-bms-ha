@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-jbd_bms_mqtt.py  v2.3.5  -  JBD SRNE Broadcast Pasiv -> MQTT
+jbd_bms_mqtt.py  v2.3.6  -  JBD SRNE Broadcast Pasiv -> MQTT
 ============================================================
 Port confirmat: /dev/ttyUSB1 @ 19200 bps, MOD PASIV (fara TX)
 
@@ -212,7 +212,7 @@ def publish_discovery(client: mqtt.Client):
 
 def main():
     log.info("=" * 60)
-    log.info("  JBD BMS MQTT Bridge v2.3.5")
+    log.info("  JBD BMS MQTT Bridge v2.3.6")
     log.info("  Protocol: JBD-SRNE broadcast pasiv (FC=0x45, 10 bytes)")
     log.info(f"  Port: {SERIAL_PORT} @ {BAUD_RATE} bps")
     log.info("  MOD PASIV - nu se trimite nimic pe port!")
@@ -480,6 +480,7 @@ def telemetry():
              SERIAL_PORT, BAUD_RATE, MQTT_HOST, MQTT_PORT, base)
     status = f"{base}/status"
     rtc_enabled = cfg.get("enable_clock_write", False)
+    clock_trace = cfg.get("trace_clock_write", False)
     tz = ZoneInfo(cfg.get("clock_timezone", "Europe/Bucharest")) if rtc_enabled else None
     clock_requests = Queue(maxsize=1)
     clock_topic = f"{base}/clock/sync"
@@ -577,10 +578,12 @@ def telemetry():
                 else:
                     if not stopped.is_set() and client.is_connected() and time.monotonic() - requested <= 15:
                         try:
-                            before, after, outcome = sync_clock(port, datetime.now(tz))
+                            before, after, outcome = sync_clock(
+                                port, datetime.now(tz),
+                                trace=(lambda line: log.info("RTC %s", line)) if clock_trace else None)
                             result = {"status": outcome, "before": before.isoformat(), "after": after.isoformat()}
                             log.info("Ceas BMS: %s, %s → %s", outcome, before, after)
-                        except (TimeoutError, ValueError, serial.SerialException) as exc:
+                        except (OSError, ValueError, serial.SerialException) as exc:
                             result = {"status": "unconfirmed"}
                             log.warning("Ceas BMS neconfirmat, fără retry: %s", exc)
                     else:

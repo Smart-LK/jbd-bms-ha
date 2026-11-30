@@ -1,6 +1,6 @@
 name: "JBD BMS MQTT"
 description: "Telemetrie și citire parametri JBD UP16S015 prin RS485-2 și MQTT. Include diagnostic pasiv."
-version: "2.3.5"
+version: "2.3.6"
 slug: "jbd_bms"
 init: false
 arch:
@@ -16,6 +16,7 @@ options:
   read_parameters: false
   round_mqtt_values: false
   enable_clock_write: false
+  trace_clock_write: false
   clock_timezone: Europe/Bucharest
   cell_count: 0
   capture_seconds: 60
@@ -36,6 +37,7 @@ schema:
   read_parameters: bool
   round_mqtt_values: bool
   enable_clock_write: bool
+  trace_clock_write: bool
   clock_timezone: str
   cell_count: int(0,16)
   capture_seconds: int(1,300)

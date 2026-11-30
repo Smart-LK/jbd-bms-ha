@@ -30,3 +30,7 @@ Acesta este un rezumat propriu, cu trimiteri la reviziile consultate, nu o copie
 | System / capacitate | `0x2000–0x2050` | 64 B | Capacități; compară câmpurile cu exportul ES-UP înainte de extinderea decodorului |
 
 Extinderea decodorului se face pe câmpuri comparate cu capturile locale și exporturile ES-UP, fără a copia în Git capturi cu identificatori hardware. Scrierea rămâne în afara acestei documentații de implementare: un ACK nu dovedește că nu s-au schimbat și alte setări.
+
+## Comparație pentru proba de scriere RTC
+
+Driverul ESPHome UP construiește același antet de 8 octeți și CRC Modbus (octet inferior primul), scrie cadrul complet și face `flush()` înainte să elibereze pinul de direcție, dacă există. Add-on-ul face acum și el `flush()`; adaptorul USB gestionează direcția, fără configurare GPIO. ESPHome validează încadrarea/CRC și distribuie datele; add-on-ul verifică suplimentar antetul, lungimea ACK și recitește ceasul. Pentru identificatorul RTC folosim `24 4A 42 44` din captura locală cu ACK valid, nu `11 4A 42 44` din exemplul gist. Pachetul Go este o referință de citire, nu o validare a scrierilor. Referințele nu confirmă pe unitatea locală scrierea unui prag OV al pachetului cu 100 mV.

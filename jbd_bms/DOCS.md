@@ -46,3 +46,7 @@ Dacă RS485-2 nu oferă telemetria necesară, următoarea opțiune este **UART-u
 - `round_mqtt_values: true` rotunjește numerele în payload-ul MQTT în `up_read`, nu doar afișarea HA. Implicit `false`; activarea afectează și automatizările care citesc aceste entități. JSON numeric nu impune zerouri finale.
 - `enable_clock_write: true` afișează butonul **Sincronizează ceasul BMS** în dispozitivul MQTT. `clock_timezone` este `Europe/Bucharest` implicit. Nu există scriere automată: o apăsare cere citirea ceasului, o singură scriere RTC și recitirea pentru confirmare chiar dacă ACK lipsește (nu scrie dacă ceasul este deja aliniat). Dacă citirea inițială nu reușește, nu se transmite `0x79`.
 - Alternativ publică `SYNC` fără retain pe `<mqtt_prefix>/up/clock/sync`. Vezi rezultatul pe `<mqtt_prefix>/up/clock/result` și în log. Restricționează publicarea comenzilor prin ACL MQTT. Dacă scrierea nu se confirmă, nu există retry automat. Ceasul afectează timestampurile istoricului, nu pragurile, MOS sau calibrarea.
+
+### Diagnostic RTC în 2.3.6
+
+Setează `trace_clock_write: true` și `enable_clock_write: true` în `up_read`, apoi apasă o singură dată butonul RTC. În acest mod o apăsare explicită trimite cadrul chiar dacă diferența este mică. Logul arată `RTC TX`, `RTC RX`, validarea ACK și rezultatul recitirii. Nu există retry. Dezactivează `trace_clock_write` după test. Pragurile de protecție rămân doar în citire.
