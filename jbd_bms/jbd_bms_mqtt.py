@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-jbd_bms_mqtt.py  v2.1.0  -  JBD SRNE Broadcast Pasiv -> MQTT
+jbd_bms_mqtt.py  v2.2.0  -  JBD SRNE Broadcast Pasiv -> MQTT
 ============================================================
 Port confirmat: /dev/ttyUSB1 @ 19200 bps, MOD PASIV (fara TX)
 
@@ -210,7 +210,7 @@ def publish_discovery(client: mqtt.Client):
 
 def main():
     log.info("=" * 60)
-    log.info("  JBD BMS MQTT Bridge v2.1.0")
+    log.info("  JBD BMS MQTT Bridge v2.2.0")
     log.info("  Protocol: JBD-SRNE broadcast pasiv (FC=0x45, 10 bytes)")
     log.info(f"  Port: {SERIAL_PORT} @ {BAUD_RATE} bps")
     log.info("  MOD PASIV - nu se trimite nimic pe port!")
@@ -348,6 +348,8 @@ def telemetry_discovery(client, topic, values, interval):
         unit = units.get(key)
         if key.startswith("cell_") and key.removeprefix("cell_").isdigit():
             unit = "V"
+        if key.startswith("ntc_") or key.endswith("_temperature"):
+            unit = "°C"
         if key.endswith("_mv"):
             unit = "mV"
         elif key.endswith("_ms"):
@@ -366,6 +368,8 @@ def telemetry_discovery(client, topic, values, interval):
         }
         if unit:
             config["unit_of_measurement"] = unit
+        if unit == "°C":
+            config.update(device_class="temperature", state_class="measurement")
         if unit == "V":
             config["device_class"] = "voltage"
         if "/parameters/" in topic or key == "current_raw":
@@ -378,6 +382,8 @@ def telemetry():
     if BAUD_RATE != 19200:
         sys.exit("Modul up_read a fost validat numai la 19200 baud")
     base = f"{MQTT_PREFIX}/up"
+    log.info("up_read: %s @ %s, MQTT %s:%s, topic %s/state",
+             SERIAL_PORT, BAUD_RATE, MQTT_HOST, MQTT_PORT, base)
     status = f"{base}/status"
     stopped = Event()
     signal.signal(signal.SIGTERM, lambda *_: stopped.set())
@@ -390,6 +396,7 @@ def telemetry():
         if reason_code.is_failure:
             log.error("MQTT: %s", reason_code)
         else:
+            log.info("up_read: MQTT conectat")
             client.publish(status, "offline", qos=1, retain=True)
     client.on_connect = connected
 
@@ -398,6 +405,7 @@ def telemetry():
         client.loop_start()
         discovered = {}
         next_params = 0
+        first_sample = True
 
         def publish_values(topic, values, interval):
             if not client.is_connected():
@@ -420,6 +428,10 @@ def telemetry():
                     client.publish(status, "offline", qos=1, retain=True)
                     stopped.wait(PUBLISH_INTERVAL)
                     continue
+                if first_sample:
+                    log.info("up_read: primul răspuns valid: %.2f V, %.2f%% SoC", state["voltage"], state["soc"])
+                    first_sample = False
+                log.debug("up_read: %s", state)
                 publish_values(f"{base}/state", state, PUBLISH_INTERVAL)
                 client.publish(status, "online", qos=1, retain=True)
                 if cfg.get("read_parameters", False) and time.monotonic() >= next_params:
