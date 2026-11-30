@@ -1,6 +1,7 @@
 # JBD BMS MQTT HA Addon - Changelog
 
 ## [2.3.9]
+- Restaurare OC2 la 180 A din HA, cu switch de armare temporară. Intervale live configurabile până la 1 s, parametri la 15 min și putere instantanee.
 - Citirile ratate de parametri sunt logate la DEBUG; WARNING după trei eșecuri consecutive, limitat la unul pe bloc la cinci minute. Confirmările și erorile de scriere rămân neschimbate.
 
 ## [2.3.8]

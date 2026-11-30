@@ -57,8 +57,12 @@ Senzorul **Diferență ceas BMS − HA** măsoară periodic deriva în secunde, 
 
 Un timeout `system_capacity` privește blocul de parametri `0x2000–0x2050`, nu telemetria live. Add-on-ul reîncearcă numai blocul care nu a răspuns, fără a trimite comenzi de scriere.
 
-### Probă de scriere parametru (2.3.8, numai pe banc)
+### Test și restaurare OC2 din Home Assistant (2.3.9)
 
-Nu activa `enable_bench_param_test` pe sistemul în exploatare. Izolează bateria de încărcător și consumatori conform procedurii instalației și exportă configurația din ES-UP înainte de probă. Folosește un broker autentificat, fără acces MQTT la comenzi pentru clienți neautorizați. Opțiunea expune butonul **Banc: test OC2 încărcare 180 → 175 A**. Testul refuză orice altă stare inițială decât treapta 1 = 150 A și treapta 2 = 180 A. Nu scrie praguri de temperatură și nu oferă scriere arbitrară.
+Numai pe banc, cu bateria izolată de încărcător și consumatori. Activează `enable_bench_param_test`, apoi în **Acumulator JBD** pornește switch-ul **Permite o scriere BMS (60 s)** și apasă butonul dorit: **Banc: restaurează OC2 la 180 A** sau **Banc: test OC2 încărcare 180 → 175 A**. Armarea expiră, se consumă la o încercare și se pierde la deconectarea MQTT. Folosește MQTT autentificat și limitează dreptul de publicare pe topicurile de comandă.
 
-Apasă o singură dată. Vezi `OC2 TX`, `OC2 RX` și rezultatul în Log. Add-on-ul recitește Performance chiar dacă ACK nu apare și verifică toți ceilalți octeți din bloc. Nu repetă și nu restaurează automat. Înainte de reconectarea în exploatare, verifică în ES-UP ce s-a modificat, restaurează valoarea inițială din backup dacă e cazul, verifică din nou prin Read și dezactivează opțiunea.
+Restaurarea cere treapta 1 = 150 A și OC2 inițial = 175 A. O singură comandă este trimisă; restul blocului Performance trebuie să rămână identic la recitire. Verifică `Test OC2` în log și valoarea actualizată în HA, apoi dezactivează `enable_bench_param_test`. Nu este necesar ES-UP pentru restaurarea confirmată. Dacă operația e neconfirmată, nu repeta și nu reconecta până nu ai verificat setările.
+
+### Ritmul de citire
+
+`publish_interval: 1` țintește un cadru live pe secundă. Un timeout sau citirea unui alt bloc poate întârzia ciclul; portul are un singur proprietar. Pragurile configurației se citesc la pornire și la circa 15 minute cu `read_parameters: true`; alarmele și protecțiile **active** rămân în cadrul live. Add-on-ul citește intervalele fixe JBD `0x78` din capturi, nu folosește un număr arbitrar de registre și nu presupune că limita Modbus FC03 se aplică funcției proprietare. `Putere baterie` este puterea instantanee calculată din tensiune și curent, nu energie acumulată.
