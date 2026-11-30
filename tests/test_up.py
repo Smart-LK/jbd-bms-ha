@@ -218,3 +218,25 @@ class UPTests(unittest.TestCase):
                 self.assertEqual(deltas, [seconds])
                 self.assertEqual(result[3], seconds)
                 self.assertEqual(wire.call_count, 1 if abs(seconds) < 30 else 3)
+
+    def test_bench_test_checks_readback_and_adjacent_parameters(self):
+        from unittest.mock import patch
+        from jbd_up import bench_charge_oc2_test
+        before = bytearray(208)
+        before[54:56] = (1500).to_bytes(2, "big")
+        before[62:64] = (1800).to_bytes(2, "big")
+        after = bytearray(before)
+        after[62:64] = (1750).to_bytes(2, "big")
+        port = Port([])
+        with patch("jbd_up.poll", side_effect=[before, after]), patch("jbd_up.exchange", side_effect=TimeoutError()) as wire:
+            self.assertEqual(bench_charge_oc2_test(port, None)["after_a"], 175)
+            self.assertEqual(wire.call_args.args[1][:-2], bytes.fromhex("01 79 18 3e 18 40 00 06 24 4a 42 44 06 d6"))
+            wire.assert_called_once()
+        after[64] = 1
+        with patch("jbd_up.poll", side_effect=[before, after]), patch("jbd_up.exchange"):
+            with self.assertRaisesRegex(ValueError, "Alți octeți"):
+                bench_charge_oc2_test(port, None)
+        with patch("jbd_up.poll", return_value=bytes(208)), patch("jbd_up.exchange") as wire:
+            with self.assertRaises(ValueError):
+                bench_charge_oc2_test(port, None)
+            wire.assert_not_called()

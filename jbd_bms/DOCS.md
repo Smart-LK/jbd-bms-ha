@@ -56,3 +56,9 @@ Setează `trace_clock_write: true` și `enable_clock_write: true` în `up_read`,
 Senzorul **Diferență ceas BMS − HA** măsoară periodic deriva în secunde, chiar dacă scrierea RTC este dezactivată. Valoarea pozitivă înseamnă că BMS este înainte. Adaugă senzorul din dispozitivul MQTT în panoul dorit. `clock_timezone` trebuie să corespundă orei locale folosite de BMS.
 
 Un timeout `system_capacity` privește blocul de parametri `0x2000–0x2050`, nu telemetria live. Add-on-ul reîncearcă numai blocul care nu a răspuns, fără a trimite comenzi de scriere.
+
+### Probă de scriere parametru (2.3.8, numai pe banc)
+
+Nu activa `enable_bench_param_test` pe sistemul în exploatare. Izolează bateria de încărcător și consumatori conform procedurii instalației și exportă configurația din ES-UP înainte de probă. Folosește un broker autentificat, fără acces MQTT la comenzi pentru clienți neautorizați. Opțiunea expune butonul **Banc: test OC2 încărcare 180 → 175 A**. Testul refuză orice altă stare inițială decât treapta 1 = 150 A și treapta 2 = 180 A. Nu scrie praguri de temperatură și nu oferă scriere arbitrară.
+
+Apasă o singură dată. Vezi `OC2 TX`, `OC2 RX` și rezultatul în Log. Add-on-ul recitește Performance chiar dacă ACK nu apare și verifică toți ceilalți octeți din bloc. Nu repetă și nu restaurează automat. Înainte de reconectarea în exploatare, verifică în ES-UP ce s-a modificat, restaurează valoarea inițială din backup dacă e cazul, verifică din nou prin Read și dezactivează opțiunea.

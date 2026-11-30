@@ -214,3 +214,25 @@ def parameter_state(block, data):
         return {"nominal_capacity_ah": word(data, 0) / 100,
                 "full_capacity_ah": word(data, 2) / 100}
     raise ValueError(f"Bloc parametri necunoscut: {block}")
+
+
+def bench_charge_oc2_test(port, trace):
+    """One fixed bench transition using the captured ES-UP register layout."""
+    before = poll(port, "performance")
+    if word(before, 62) != 1800 or word(before, 54) != 1500:
+        raise ValueError("Proba cere OC2 = 180 A și protecția treapta 1 = 150 A")
+    prefix = bytes.fromhex("01 79 18 3e 18 40")
+    command = prefix + bytes.fromhex("00 06 24 4a 42 44") + (1750).to_bytes(2, "big")
+    command += crc16_modbus(command).to_bytes(2, "little")
+    acknowledged = False
+    try:
+        exchange(port, command, prefix, 0, 1.5, trace=trace)
+        acknowledged = True
+    except TimeoutError:
+        pass  # Never resend; inspect actual state even without ACK.
+    after = poll(port, "performance")
+    if after[:62] != before[:62] or after[64:] != before[64:]:
+        raise ValueError("Alți octeți Performance s-au schimbat; verifică în ES-UP")
+    if word(after, 62) != 1750:
+        raise ValueError(f"Pragul recitit este {word(after, 62) / 10:g} A, nu 175 A")
+    return {"status": "confirmed", "ack": acknowledged, "before_a": 180, "after_a": 175}
