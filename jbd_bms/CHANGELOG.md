@@ -1,6 +1,7 @@
 # JBD BMS MQTT HA Addon - Changelog
 
 ## [2.3.8]
+- Include proba opt-in de scriere OC2 (numai pe banc), cu log TX/RX și recitirea blocului Performance.
 - Senzor HA pentru diferența ceasului, inclusiv fără scriere activată. Blocurile de parametri eșuate sunt recitite separat.
 
 ## [2.3.7]

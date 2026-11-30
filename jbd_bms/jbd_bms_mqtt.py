@@ -56,7 +56,7 @@ from datetime import datetime, timezone
 import paho.mqtt.client as mqtt
 import serial
 
-from jbd_up import crc16_modbus, live_state, parameter_state, poll, sync_clock, clock_value
+from jbd_up import crc16_modbus, live_state, parameter_state, poll, sync_clock, clock_value, bench_charge_oc2_test
 
 # =============================================================================
 # CONFIG
@@ -484,6 +484,11 @@ def telemetry():
     clock_trace = cfg.get("trace_clock_write", False)
     tz = ZoneInfo(cfg.get("clock_timezone", "Europe/Bucharest"))
     clock_requests = Queue(maxsize=1)
+    bench_enabled = cfg.get("enable_bench_param_test", False)
+    bench_used = Event()
+    bench_requests = Queue(maxsize=1)
+    bench_topic = f"{base}/bench/charge_oc2/set"
+    bench_discovery = f"homeassistant/button/{DEVICE_ID}/up_bench_charge_oc2/config"
     clock_topic = f"{base}/clock/sync"
     clock_discovery = f"homeassistant/button/{DEVICE_ID}/up_clock_sync/config"
     stopped = Event()
@@ -499,6 +504,16 @@ def telemetry():
         else:
             log.info("up_read: MQTT conectat")
             client.publish(status, "offline", qos=1, retain=True)
+            if bench_enabled:
+                client.publish(bench_discovery, json.dumps({
+                    "name": "Banc: test OC2 încărcare 180 → 175 A", "unique_id": f"{DEVICE_ID}_up_bench_charge_oc2",
+                    "device": {"identifiers": [DEVICE_ID], "name": DEVICE_NAME},
+                    "availability_topic": status, "command_topic": bench_topic,
+                    "payload_press": "TEST_180_TO_175_ON_BENCH", "retain": False,
+                }), qos=1, retain=True)
+                client.subscribe(bench_topic, qos=0)
+            else:
+                client.publish(bench_discovery, b"", qos=1, retain=True)
             if rtc_enabled:
                 client.publish(clock_discovery, json.dumps({
                     "name": "Sincronizează ceasul BMS", "unique_id": f"{DEVICE_ID}_up_clock_sync",
@@ -511,6 +526,12 @@ def telemetry():
                 client.publish(clock_discovery, b"", qos=1, retain=True)
 
     def received(client, userdata, message):
+        if (bench_enabled and not bench_used.is_set() and message.topic == bench_topic
+                and not message.retain and message.payload == b"TEST_180_TO_175_ON_BENCH"):
+            try:
+                bench_requests.put_nowait(time.monotonic())
+            except Full:
+                log.warning("Există deja o cerere de test OC2")
         if rtc_enabled and message.topic == clock_topic and not message.retain and message.payload == b"SYNC":
             try:
                 clock_requests.put_nowait(time.monotonic())
@@ -588,6 +609,24 @@ def telemetry():
                             continue
                         next_params[block] = now + 300
                         publish_values(f"{base}/parameters/{block}", values, 300)
+                try:
+                    bench_requested = bench_requests.get_nowait()
+                except Empty:
+                    pass
+                else:
+                    if (not bench_used.is_set() and not stopped.is_set() and client.is_connected()
+                            and time.monotonic() - bench_requested <= 15):
+                        bench_used.set()
+                        try:
+                            bench_result = bench_charge_oc2_test(port, lambda line: log.info("OC2 %s", line))
+                            next_params["performance"] = 0
+                            log.info("Test OC2: %s", bench_result)
+                        except (OSError, ValueError) as exc:
+                            bench_result = {"status": "unconfirmed"}
+                            log.warning("Test OC2 neconfirmat; verifică în ES-UP, fără retry: %s", exc)
+                    else:
+                        bench_result = {"status": "rejected"}
+                    client.publish(f"{base}/bench/charge_oc2/result", json.dumps(bench_result), qos=1)
                 try:
                     requested = clock_requests.get_nowait()
                 except Empty:

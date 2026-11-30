@@ -16,6 +16,7 @@ options:
   read_parameters: false
   round_mqtt_values: false
   enable_clock_write: false
+  enable_bench_param_test: false
   trace_clock_write: false
   clock_timezone: Europe/Bucharest
   cell_count: 0
@@ -37,6 +38,7 @@ schema:
   read_parameters: bool
   round_mqtt_values: bool
   enable_clock_write: bool
+  enable_bench_param_test: bool
   trace_clock_write: bool
   clock_timezone: str
   cell_count: int(0,16)
