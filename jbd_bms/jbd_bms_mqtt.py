@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-jbd_bms_mqtt.py  v2.3.3  -  JBD SRNE Broadcast Pasiv -> MQTT
+jbd_bms_mqtt.py  v2.3.4  -  JBD SRNE Broadcast Pasiv -> MQTT
 ============================================================
 Port confirmat: /dev/ttyUSB1 @ 19200 bps, MOD PASIV (fara TX)
 
@@ -49,12 +49,14 @@ import sys
 import time
 import signal
 from threading import Event
+from queue import Empty, Full, Queue
+from zoneinfo import ZoneInfo
 from datetime import datetime, timezone
 
 import paho.mqtt.client as mqtt
 import serial
 
-from jbd_up import crc16_modbus, live_state, parameter_state, poll
+from jbd_up import crc16_modbus, live_state, parameter_state, poll, sync_clock
 
 # =============================================================================
 # CONFIG
@@ -210,7 +212,7 @@ def publish_discovery(client: mqtt.Client):
 
 def main():
     log.info("=" * 60)
-    log.info("  JBD BMS MQTT Bridge v2.3.3")
+    log.info("  JBD BMS MQTT Bridge v2.3.4")
     log.info("  Protocol: JBD-SRNE broadcast pasiv (FC=0x45, 10 bytes)")
     log.info(f"  Port: {SERIAL_PORT} @ {BAUD_RATE} bps")
     log.info("  MOD PASIV - nu se trimite nimic pe port!")
@@ -404,26 +406,40 @@ def display_precision(key, unit):
     return None
 
 
-def telemetry_discovery(client, topic, values, interval):
+def telemetry_unit(key):
     units = {"current": "A", "voltage": "V", "soc": "%", "soh": "%", "remaining_capacity": "Ah",
-             "full_capacity": "Ah", "nominal_capacity": "Ah"}
+         "full_capacity": "Ah", "nominal_capacity": "Ah"}
+    unit = units.get(key)
+    if key.startswith("cell_") and key.removeprefix("cell_").isdigit():
+        unit = "V"
+    if key.endswith("_voltage"):
+        unit = "V"
+    if key.startswith("ntc_") or key.endswith(("_temperature", "_c")):
+        unit = "°C"
+    if key.endswith("_mv"):
+        unit = "mV"
+    elif key.endswith("_ms"):
+        unit = "ms"
+    elif key.endswith("_ah"):
+        unit = "Ah"
+    for suffix, symbol in (("_v", "V"), ("_a", "A"), ("_s", "s"), ("_pct", "%")):
+        if key.endswith(suffix):
+            unit = symbol
+    return unit
+
+
+def rounded_values(values):
+    result = dict(values)
     for key, value in values.items():
-        unit = units.get(key)
-        if key.startswith("cell_") and key.removeprefix("cell_").isdigit():
-            unit = "V"
-        if key.endswith("_voltage"):
-            unit = "V"
-        if key.startswith("ntc_") or key.endswith(("_temperature", "_c")):
-            unit = "°C"
-        if key.endswith("_mv"):
-            unit = "mV"
-        elif key.endswith("_ms"):
-            unit = "ms"
-        elif key.endswith("_ah"):
-            unit = "Ah"
-        for suffix, symbol in (("_v", "V"), ("_a", "A"), ("_s", "s"), ("_pct", "%")):
-            if key.endswith(suffix):
-                unit = symbol
+        precision = display_precision(key, telemetry_unit(key))
+        if precision is not None and type(value) in (int, float):
+            result[key] = round(value, precision) if precision else round(value)
+    return result
+
+
+def telemetry_discovery(client, topic, values, interval):
+    for key, value in values.items():
+        unit = telemetry_unit(key)
         config = {
             "unique_id": f"{DEVICE_ID}_up_{key}",
             "name": telemetry_name(key),
@@ -463,6 +479,11 @@ def telemetry():
     log.info("up_read: %s @ %s, MQTT %s:%s, topic %s/state",
              SERIAL_PORT, BAUD_RATE, MQTT_HOST, MQTT_PORT, base)
     status = f"{base}/status"
+    rtc_enabled = cfg.get("enable_clock_write", False)
+    tz = ZoneInfo(cfg.get("clock_timezone", "Europe/Bucharest")) if rtc_enabled else None
+    clock_requests = Queue(maxsize=1)
+    clock_topic = f"{base}/clock/sync"
+    clock_discovery = f"homeassistant/button/{DEVICE_ID}/up_clock_sync/config"
     stopped = Event()
     signal.signal(signal.SIGTERM, lambda *_: stopped.set())
     signal.signal(signal.SIGINT, lambda *_: stopped.set())
@@ -476,7 +497,26 @@ def telemetry():
         else:
             log.info("up_read: MQTT conectat")
             client.publish(status, "offline", qos=1, retain=True)
+            if rtc_enabled:
+                client.publish(clock_discovery, json.dumps({
+                    "name": "Sincronizează ceasul BMS", "unique_id": f"{DEVICE_ID}_up_clock_sync",
+                    "device": {"identifiers": [DEVICE_ID], "name": DEVICE_NAME},
+                    "availability_topic": status, "command_topic": clock_topic,
+                    "payload_press": "SYNC", "retain": False,
+                }), qos=1, retain=True)
+                client.subscribe(clock_topic, qos=0)
+            else:
+                client.publish(clock_discovery, b"", qos=1, retain=True)
+
+    def received(client, userdata, message):
+        if rtc_enabled and message.topic == clock_topic and not message.retain and message.payload == b"SYNC":
+            try:
+                clock_requests.put_nowait(time.monotonic())
+            except Full:
+                log.warning("Există deja o cerere de sincronizare")
+
     client.on_connect = connected
+    client.on_message = received
 
     with open_serial() as port:
         client.connect(MQTT_HOST, MQTT_PORT)
@@ -493,6 +533,8 @@ def telemetry():
             if discovered.get(topic) != keys:
                 telemetry_discovery(client, topic, values, interval)
                 discovered[topic] = keys
+            if cfg.get("round_mqtt_values", False):
+                values = rounded_values(values)
             client.publish(topic, json.dumps(values), qos=1)
 
         try:
@@ -528,6 +570,22 @@ def telemetry():
                             log.warning("Parametri: %s", exc)
                             continue
                         publish_values(f"{base}/parameters/{block}", values, 300)
+                try:
+                    requested = clock_requests.get_nowait()
+                except Empty:
+                    pass
+                else:
+                    if not stopped.is_set() and client.is_connected() and time.monotonic() - requested <= 15:
+                        try:
+                            before, after = sync_clock(port, datetime.now(tz))
+                            result = {"status": "confirmed", "before": before.isoformat(), "after": after.isoformat()}
+                            log.info("Ceas BMS confirmat: %s → %s", before, after)
+                        except (TimeoutError, ValueError, serial.SerialException) as exc:
+                            result = {"status": "unconfirmed"}
+                            log.warning("Ceas BMS neconfirmat, fără retry: %s", exc)
+                    else:
+                        result = {"status": "expired"}
+                    client.publish(f"{base}/clock/result", json.dumps(result), qos=1)
                 stopped.wait(PUBLISH_INTERVAL)
         finally:
             try:

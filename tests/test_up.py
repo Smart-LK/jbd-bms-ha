@@ -148,3 +148,19 @@ class UPTests(unittest.TestCase):
         self.assertEqual(labels["protection_pack_ov_active"], "Protecție activă: supratensiune pachet")
         self.assertEqual(labels["charge_oc2_protection_a"], "Prag protecție: supracurent la încărcare (treapta 2)")
         self.assertEqual(len(set(labels.values())), len(labels))
+
+    def test_clock_write_exact_capture_and_readback(self):
+        from datetime import datetime
+        from jbd_up import sync_clock
+
+        read_prefix = bytes.fromhex(BLOCKS["clock"][0]) + b"\x00\x0c"
+        write_prefix = bytes.fromhex("01 79 28 00 28 0c 00 0c")
+        before = bytes.fromhex("07 ea 00 0b 00 1d 00 13 00 05 00 19")
+        target = bytes.fromhex("07 ea 00 0b 00 1d 00 13 00 05 00 1a")
+        port = Port([framed(read_prefix + before), framed(write_prefix + target),
+                     framed(read_prefix + target)])
+        now = datetime(2026, 11, 29, 19, 5, 26)
+        self.assertEqual(sync_clock(port, now), (now.replace(second=25), now))
+        self.assertEqual(port.sent[1], bytes.fromhex(
+            "01 79 28 00 28 0c 00 10 24 4a 42 44 07 ea 00 0b 00 1d 00 13 00 05 00 1a 77 ba"))
+        self.assertEqual([packet[1] for packet in port.sent], [0x78, 0x79, 0x78])

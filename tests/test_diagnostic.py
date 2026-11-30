@@ -54,3 +54,10 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual([configs[k].get("suggested_display_precision") for k in fields],
                          [1, 1, 3, 3, 0, 0, 0, 0, 0, 0, None])
         self.assertEqual(configs["current"]["value_template"], "{{ value_json.current }}")
+
+    def test_optional_mqtt_value_rounding(self):
+        original = {"voltage": 29.74, "current": 6.65, "cell_01": 3.306,
+                    "ntc_min": 20.8, "protection_cell_ov_active": False}
+        self.assertEqual(bridge.rounded_values(original), {"voltage": 29.7, "current": 7,
+                         "cell_01": 3.306, "ntc_min": 21, "protection_cell_ov_active": False})
+        self.assertEqual(original["current"], 6.65)
