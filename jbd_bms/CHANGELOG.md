@@ -1,5 +1,8 @@
 # JBD BMS MQTT HA Addon - Changelog
 
+## [2.3.5]
+- Recitește RTC chiar dacă răspunsul de scriere lipsește; nu rescrie și evită scrierea dacă ceasul este deja aliniat.
+
 ## [2.3.4]
 - Rotunjire opțională a valorilor numerice din payload-ul MQTT și scriere RTC explicită, cu recitire; ambele opțiuni sunt oprite implicit.
 
