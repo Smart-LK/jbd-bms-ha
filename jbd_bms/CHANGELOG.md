@@ -1,5 +1,8 @@
 # JBD BMS MQTT HA Addon - Changelog
 
+## [2.3.2]
+- Praguri și stări pentru pachet, supracurent și SoC, plus limite raportate de BMS și nume MQTT în română. Citire exclusivă.
+
 ## [2.3.1]
 - Publicare configurabilă până la 16 celule, statistici și praguri de tensiune/temperatură; alarme și protecții live ca senzori binari.
 

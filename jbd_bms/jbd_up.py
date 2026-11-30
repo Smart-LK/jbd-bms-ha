@@ -78,6 +78,11 @@ def live_state(data, configured_cells=0):
         "cycles": word(data, 36),
         "current": (int.from_bytes(data[4:8], "big") - 300_000) / 100,
         "current_raw": word(data, 6),
+        "soh": word(data, 22),
+        "charge_voltage_limit_v": word(data, 58) / 10,
+        "charge_current_limit_a": word(data, 60) / 10,
+        "discharge_voltage_limit_v": word(data, 62) / 10,
+        "discharge_current_limit_a": word(data, 64) / 10,
     }
     used = configured_cells or cells
     mv = [word(data, 68 + 2 * index) for index in range(used)]
@@ -88,9 +93,12 @@ def live_state(data, configured_cells=0):
                  cell_delta_mv=max(mv) - min(mv),
                  cell_min_index=mv.index(min(mv)) + 1, cell_max_index=mv.index(max(mv)) + 1)
     for prefix, offset, bits in (
-        ("protection", 24, {0: "cell_ov", 1: "cell_uv", 8: "charge_ot", 9: "charge_ut",
+        ("protection", 24, {2: "pack_ov", 3: "pack_uv", 4: "charge_oc", 5: "charge_oc2",
+                             6: "discharge_oc", 7: "discharge_oc2", 12: "mos_ot", 13: "ambient_ot",
+                             14: "ambient_ut", 17: "soc_low", 18: "short_circuit", 0: "cell_ov", 1: "cell_uv", 8: "charge_ot", 9: "charge_ut",
                              10: "discharge_ot", 11: "discharge_ut", 15: "cell_delta", 16: "temp_delta"}),
-        ("alarm", 28, {0: "cell_ov", 1: "cell_uv", 6: "charge_ot", 7: "charge_ut",
+        ("alarm", 28, {2: "pack_ov", 3: "pack_uv", 4: "charge_oc", 5: "discharge_oc",
+                        10: "mos_ot", 11: "ambient_ot", 12: "ambient_ut", 15: "soc_low", 0: "cell_ov", 1: "cell_uv", 6: "charge_ot", 7: "charge_ut",
                         8: "discharge_ot", 9: "discharge_ut", 13: "cell_delta", 14: "temp_delta"}),
     ):
         mask = int.from_bytes(data[offset:offset + 4], "big")
@@ -126,6 +134,24 @@ def parameter_state(block, data):
                                         "protection_c", "protection_recovery_c", "protection_delay_ms")):
                 raw = word(data, offset + 2 * i)
                 values[f"{prefix}_{suffix}"] = raw if suffix.endswith("_ms") else (raw - 500) / 10
+        for prefix, offset, unit, scale in (("pack_ov", 24, "v", 100), ("pack_uv", 36, "v", 100),
+                                             ("soc_low", 196, "pct", 1)):
+            for i, suffix in enumerate(("alarm", "alarm_recovery", "alarm_delay_ms",
+                                        "protection", "protection_recovery", "protection_delay_ms")):
+                raw = word(data, offset + 2 * i)
+                if suffix.endswith("_ms"):
+                    values[f"{prefix}_{suffix}"] = raw
+                else:
+                    values[f"{prefix}_{suffix}_{unit}"] = raw / scale
+        for prefix, offset in (("charge_oc", 48), ("discharge_oc", 68)):
+            for suffix, index, scale in (("alarm_a", 0, 10), ("alarm_delay_ms", 2, 1),
+                                         ("protection_a", 3, 10), ("protection_delay_ms", 4, 1),
+                                         ("protection_recovery_delay_s", 5, 1), ("lock_count", 6, 1)):
+                values[f"{prefix}_{suffix}"] = word(data, offset + 2 * index) / scale
+        for prefix, offset in (("charge_oc2", 62), ("discharge_oc2", 82)):
+            values[f"{prefix}_protection_a"] = word(data, offset) / 10
+            values[f"{prefix}_protection_delay_ms"] = word(data, offset + 2)
+            values[f"{prefix}_protection_recovery_delay_s"] = word(data, offset + 4)
         return values
     if block == "system_pack":
         return {"balance_activation_mv": word(data, 4), "balance_delta_mv": word(data, 6)}

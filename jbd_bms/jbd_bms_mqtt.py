@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-jbd_bms_mqtt.py  v2.3.1  -  JBD SRNE Broadcast Pasiv -> MQTT
+jbd_bms_mqtt.py  v2.3.2  -  JBD SRNE Broadcast Pasiv -> MQTT
 ============================================================
 Port confirmat: /dev/ttyUSB1 @ 19200 bps, MOD PASIV (fara TX)
 
@@ -210,7 +210,7 @@ def publish_discovery(client: mqtt.Client):
 
 def main():
     log.info("=" * 60)
-    log.info("  JBD BMS MQTT Bridge v2.3.1")
+    log.info("  JBD BMS MQTT Bridge v2.3.2")
     log.info("  Protocol: JBD-SRNE broadcast pasiv (FC=0x45, 10 bytes)")
     log.info(f"  Port: {SERIAL_PORT} @ {BAUD_RATE} bps")
     log.info("  MOD PASIV - nu se trimite nimic pe port!")
@@ -341,8 +341,61 @@ def capture():
     log.info("Captură terminată: %s bytes RX", total)
 
 
+def telemetry_name(key):
+    names = {
+        "voltage": "Tensiune pachet", "current": "Curent", "current_raw": "Curent brut",
+        "soc": "Stare de încărcare (SoC)", "soh": "Stare de sănătate (SoH)", "cycles": "Cicluri",
+        "remaining_capacity": "Capacitate rămasă", "full_capacity": "Capacitate maximă",
+        "nominal_capacity": "Capacitate nominală", "full_capacity_ah": "Capacitate maximă (parametru)",
+        "nominal_capacity_ah": "Capacitate nominală (parametru)",
+        "cell_min_voltage": "Tensiune minimă celulă", "cell_max_voltage": "Tensiune maximă celulă",
+        "cell_avg_voltage": "Tensiune medie celule", "cell_delta_mv": "Diferență tensiune celule",
+        "cell_count_reported": "Număr celule raportate", "cell_count_published": "Număr celule publicate",
+        "cell_min_index": "Celula cu tensiune minimă", "cell_max_index": "Celula cu tensiune maximă",
+        "ntc_min": "Temperatură minimă NTC", "ntc_max": "Temperatură maximă NTC", "ntc_delta": "Diferență temperatură NTC",
+        "mos_temperature": "Temperatură MOS", "ambient_temperature": "Temperatură ambient",
+        "charge_voltage_limit_v": "Limită BMS tensiune încărcare", "discharge_voltage_limit_v": "Limită BMS tensiune descărcare",
+        "charge_current_limit_a": "Limită BMS curent încărcare", "discharge_current_limit_a": "Limită BMS curent descărcare",
+        "balance_activation_mv": "Tensiune pornire balans", "balance_delta_mv": "Diferență tensiune pentru balans",
+        "alarm_mask": "Mască alarme", "protection_mask": "Mască protecții",
+    }
+    if key in names:
+        return names[key]
+    if key.startswith("cell_") and key[5:].isdigit():
+        return f"Tensiune celula {key[5:]}"
+    if key.startswith("ntc_") and key[4:].isdigit():
+        return f"Temperatură NTC {key[4:]}"
+    groups = {
+        "cell_ov": "supratensiune celulă", "cell_uv": "subtensiune celulă",
+        "pack_ov": "supratensiune pachet", "pack_uv": "subtensiune pachet",
+        "cell_delta": "diferență tensiune celule", "temp_delta": "diferență temperatură",
+        "charge_ot": "temperatură ridicată la încărcare", "charge_ut": "temperatură joasă la încărcare",
+        "discharge_ot": "temperatură ridicată la descărcare", "discharge_ut": "temperatură joasă la descărcare",
+        "mos_ot": "supratemperatură MOS", "ambient_ot": "temperatură ambient ridicată",
+        "ambient_ut": "temperatură ambient joasă", "soc_low": "nivel de încărcare scăzut",
+        "charge_oc": "supracurent la încărcare", "charge_oc2": "supracurent la încărcare (treapta 2)",
+        "discharge_oc": "supracurent la descărcare", "discharge_oc2": "supracurent la descărcare (treapta 2)",
+        "short_circuit": "scurtcircuit",
+    }
+    for prefix, label in (("alarm", "Alarmă activă"), ("protection", "Protecție activă")):
+        if key.startswith(prefix + "_") and key.endswith("_active"):
+            return f"{label}: {groups[key[len(prefix) + 1:-7]]}"
+    suffixes = {"alarm": "Prag alarmă", "alarm_recovery": "Prag revenire alarmă",
+                "alarm_delay_ms": "Întârziere alarmă", "protection": "Prag protecție",
+                "protection_recovery": "Prag revenire protecție", "protection_delay_ms": "Întârziere protecție",
+                "protection_recovery_delay_s": "Timp revenire protecție", "lock_count": "Declanșări până la blocare"}
+    for group, label in groups.items():
+        if key.startswith(group + "_"):
+            suffix = key[len(group) + 1:]
+            for unit in ("_mv", "_v", "_c", "_a", "_pct"):
+                suffix = suffix.removesuffix(unit)
+            if suffix in suffixes:
+                return f"{suffixes[suffix]}: {label}"
+    return key.replace("_", " ").capitalize()
+
+
 def telemetry_discovery(client, topic, values, interval):
-    units = {"current": "A", "voltage": "V", "soc": "%", "remaining_capacity": "Ah",
+    units = {"current": "A", "voltage": "V", "soc": "%", "soh": "%", "remaining_capacity": "Ah",
              "full_capacity": "Ah", "nominal_capacity": "Ah"}
     for key, value in values.items():
         unit = units.get(key)
@@ -358,9 +411,12 @@ def telemetry_discovery(client, topic, values, interval):
             unit = "ms"
         elif key.endswith("_ah"):
             unit = "Ah"
+        for suffix, symbol in (("_v", "V"), ("_a", "A"), ("_s", "s"), ("_pct", "%")):
+            if key.endswith(suffix):
+                unit = symbol
         config = {
             "unique_id": f"{DEVICE_ID}_up_{key}",
-            "name": key.replace("_", " ").capitalize(),
+            "name": telemetry_name(key),
             "device": {"identifiers": [DEVICE_ID], "name": DEVICE_NAME,
                        "manufacturer": "JBD", "model": "UP16S015"},
             "state_topic": topic,

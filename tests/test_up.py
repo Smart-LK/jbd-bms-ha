@@ -118,3 +118,33 @@ class UPTests(unittest.TestCase):
                           "charge_ot_alarm_c", "charge_ut_protection_c", "discharge_ut_protection_c",
                           "cell_delta_alarm_mv", "cell_delta_protection_delay_ms")],
                          [3550, 2500, 55, 0, -20, 600, 8000])
+
+    def test_pack_thresholds_and_live_limits(self):
+        performance = bytearray(208)
+        for offset, value in [(24, 3195), (42, 2250), (54, 1500), (62, 1800),
+                              (82, 2500), (196, 10)]:
+            performance[offset:offset + 2] = value.to_bytes(2, "big")
+        state = parameter_state("performance", performance)
+        self.assertEqual([state[k] for k in ("pack_ov_alarm_v", "pack_uv_protection_v",
+                                            "charge_oc_protection_a", "charge_oc2_protection_a",
+                                            "discharge_oc2_protection_a", "soc_low_alarm_pct")],
+                         [31.95, 22.5, 150, 180, 250, 10])
+        data = bytearray(140)
+        data[67] = 9
+        data[26:28] = (1 << 2).to_bytes(2, "big")
+        data[30:32] = (1 << 15).to_bytes(2, "big")
+        data[58:66] = bytes.fromhex("013c032000f005d2")
+        live = live_state(data)
+        self.assertTrue(live["protection_pack_ov_active"])
+        self.assertTrue(live["alarm_soc_low_active"])
+        self.assertEqual((live["charge_voltage_limit_v"], live["charge_current_limit_a"]), (31.6, 80))
+
+    def test_labels_for_all_published_pack_fields(self):
+        from jbd_bms_mqtt import telemetry_name
+        data = bytearray(140)
+        data[67] = 9
+        values = {**live_state(data), **parameter_state("performance", bytes(208))}
+        labels = {key: telemetry_name(key) for key in values}
+        self.assertEqual(labels["protection_pack_ov_active"], "Protecție activă: supratensiune pachet")
+        self.assertEqual(labels["charge_oc2_protection_a"], "Prag protecție: supracurent la încărcare (treapta 2)")
+        self.assertEqual(len(set(labels.values())), len(labels))
