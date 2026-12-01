@@ -270,3 +270,19 @@ class UPTests(unittest.TestCase):
                          ["UP16S015", "UP16S0151234", "JBDTEST", "12345", "2024-12-05", "2024-02-28"])
         record[86:88] = bytes(2)
         self.assertNotIn("pack_manufactured", parameter_state("system_pack", record))
+
+    def test_adjust_soc_captured_frame_and_readback(self):
+        from unittest.mock import patch
+        from jbd_up import adjust_soc_on_bench
+        before = {"soc": 46.13, "remaining_capacity": 138.39, "full_capacity": 300}
+        after = {"soc": 41.14, "remaining_capacity": 123.43, "full_capacity": 300}
+        with patch("jbd_up.poll", return_value=b"x"), patch("jbd_up.live_state", side_effect=[before, after]), patch("jbd_up.exchange") as write:
+            result = adjust_soc_on_bench(Port([]), -1)
+            self.assertEqual(write.call_args.args[1].hex(), "0179200620080006244a42441011902f")
+            self.assertEqual(result["status"], "confirmed")
+            self.assertEqual(result["after_remaining_ah"], 123.43)
+        before["soc"] = 3
+        with patch("jbd_up.poll", return_value=b"x"), patch("jbd_up.live_state", return_value=before), patch("jbd_up.exchange") as write:
+            with self.assertRaises(ValueError):
+                adjust_soc_on_bench(Port([]), -1)
+            write.assert_not_called()

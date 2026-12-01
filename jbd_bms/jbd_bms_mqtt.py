@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-jbd_bms_mqtt.py  v2.3.9  -  JBD SRNE Broadcast Pasiv -> MQTT
+jbd_bms_mqtt.py  v2.3.10  -  JBD SRNE Broadcast Pasiv -> MQTT
 ============================================================
 Port confirmat: /dev/ttyUSB1 @ 19200 bps, MOD PASIV (fara TX)
 
@@ -56,7 +56,7 @@ from datetime import datetime, timezone
 import paho.mqtt.client as mqtt
 import serial
 
-from jbd_up import crc16_modbus, live_state, parameter_state, poll, sync_clock, clock_value, bench_charge_oc2_test
+from jbd_up import crc16_modbus, live_state, parameter_state, poll, sync_clock, clock_value, bench_charge_oc2_test, adjust_soc_on_bench
 
 # =============================================================================
 # CONFIG
@@ -212,7 +212,7 @@ def publish_discovery(client: mqtt.Client):
 
 def main():
     log.info("=" * 60)
-    log.info("  JBD BMS MQTT Bridge v2.3.9")
+    log.info("  JBD BMS MQTT Bridge v2.3.10")
     log.info("  Protocol: JBD-SRNE broadcast pasiv (FC=0x45, 10 bytes)")
     log.info(f"  Port: {SERIAL_PORT} @ {BAUD_RATE} bps")
     log.info("  MOD PASIV - nu se trimite nimic pe port!")
@@ -525,6 +525,8 @@ def telemetry():
     arm_topic = f"{base}/bench/arm"
     bench_discovery = f"homeassistant/button/{DEVICE_ID}/up_bench_charge_oc2/config"
     restore_discovery = f"homeassistant/button/{DEVICE_ID}/up_bench_restore_oc2/config"
+    soc_up_discovery = f"homeassistant/button/{DEVICE_ID}/up_soc_increase/config"
+    soc_down_discovery = f"homeassistant/button/{DEVICE_ID}/up_soc_decrease/config"
     arm_discovery = f"homeassistant/switch/{DEVICE_ID}/up_bench_arm/config"
     arm_deadline = 0.0
     link_generation = object()
@@ -554,6 +556,8 @@ def telemetry():
                 for topic, key, label, payload in (
                     (bench_discovery, "up_bench_charge_oc2", "Banc: test OC2 încărcare 180 → 175 A", "TEST_180_TO_175_ON_BENCH"),
                     (restore_discovery, "up_bench_restore_oc2", "Banc: restaurează OC2 la 180 A", "RESTORE_175_TO_180_ON_BENCH"),
+                    (soc_up_discovery, "up_soc_increase", "Banc: SoC +5 puncte procentuale", "SOC_PLUS_5"),
+                    (soc_down_discovery, "up_soc_decrease", "Banc: SoC −5 puncte procentuale", "SOC_MINUS_5"),
                 ):
                     client.publish(topic, json.dumps({
                         "name": label, "unique_id": f"{DEVICE_ID}_{key}", "device": device,
@@ -562,7 +566,7 @@ def telemetry():
                     }), qos=1, retain=True)
                 client.subscribe([(bench_topic, 0), (f"{arm_topic}/set", 0)])
             else:
-                for topic in (bench_discovery, restore_discovery, arm_discovery):
+                for topic in (bench_discovery, restore_discovery, soc_up_discovery, soc_down_discovery, arm_discovery):
                     client.publish(topic, b"", qos=1, retain=True)
             if rtc_enabled:
                 client.publish(clock_discovery, json.dumps({
@@ -584,7 +588,7 @@ def telemetry():
                 arm_deadline = now + 60 if armed else 0
                 client.publish(f"{arm_topic}/state", "ON" if armed else "OFF", qos=1, retain=True)
             elif message.topic == bench_topic and now < arm_deadline:
-                target = {b"TEST_180_TO_175_ON_BENCH": 175, b"RESTORE_175_TO_180_ON_BENCH": 180}.get(message.payload)
+                target = {b"TEST_180_TO_175_ON_BENCH": 175, b"RESTORE_175_TO_180_ON_BENCH": 180, b"SOC_PLUS_5": "soc_up", b"SOC_MINUS_5": "soc_down"}.get(message.payload)
                 if target is not None:
                     try:
                         bench_requests.put_nowait((now, target, link_generation))
@@ -690,12 +694,18 @@ def telemetry():
                         arm_deadline = 0
                         client.publish(f"{arm_topic}/state", "OFF", qos=1, retain=True)
                         try:
-                            bench_result = bench_charge_oc2_test(port, lambda line: log.info("OC2 %s", line), target_a=target)
-                            next_params["performance"] = 0
-                            log.info("Test OC2: %s", bench_result)
+                            if target in ("soc_up", "soc_down"):
+                                bench_result = adjust_soc_on_bench(port, 1 if target == "soc_up" else -1,
+                                                                   lambda line: log.info("SoC %s", line))
+                                next_params["system_capacity"] = 0
+                                log.info("Corecție SoC: %s", bench_result)
+                            else:
+                                bench_result = bench_charge_oc2_test(port, lambda line: log.info("OC2 %s", line), target_a=target)
+                                next_params["performance"] = 0
+                                log.info("Test OC2: %s", bench_result)
                         except (OSError, ValueError) as exc:
                             bench_result = {"status": "unconfirmed"}
-                            log.warning("Test OC2 neconfirmat; verifică valoarea recitită, fără retry: %s", exc)
+                            log.warning("Scriere %s neconfirmată; verifică valorile recitite, fără retry: %s", target, exc)
                     else:
                         bench_result = {"status": "rejected"}
                     client.publish(f"{base}/bench/charge_oc2/result", json.dumps(bench_result), qos=1)
