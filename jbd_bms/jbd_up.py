@@ -267,3 +267,32 @@ def bench_charge_oc2_test(port, trace, target_a=175):
     if word(after, 62) != target:
         raise ValueError(f"Pragul recitit este {word(after, 62) / 10:g} A, nu {target_a} A")
     return {"status": "confirmed", "ack": acknowledged, "before_a": expected / 10, "after_a": target_a}
+
+
+def adjust_soc_on_bench(port, direction, trace=None):
+    """Write a single observed SoC register, then verify SoC and capacity."""
+    if direction not in (-1, 1):
+        raise ValueError("Corecție SoC invalidă")
+    before = live_state(poll(port, "live"))
+    before_raw = round(before["soc"] * 100)
+    target = before_raw + direction * 500
+    if not 0 <= target <= 10000 or not 0 < before["full_capacity"] <= 655.35:
+        raise ValueError("Corecția depășește limitele sau capacitatea maximă este invalidă")
+    prefix = bytes.fromhex("01 79 20 06 20 08")
+    command = prefix + bytes.fromhex("00 06 24 4a 42 44") + target.to_bytes(2, "big")
+    command += crc16_modbus(command).to_bytes(2, "little")
+    ack = False
+    try:
+        exchange(port, command, prefix, 0, 1.5, trace=trace)
+        ack = True
+    except TimeoutError:
+        pass
+    after = live_state(poll(port, "live"))
+    expected_ah = after["full_capacity"] * after["soc"] / 100
+    if (abs(after["soc"] - target / 100) > 0.2 or
+            abs(after["remaining_capacity"] - expected_ah) > max(0.15, after["full_capacity"] * 0.002)):
+        raise ValueError(f"Recitire SoC/capacitate neconfirmată: {after['soc']}%, {after['remaining_capacity']} Ah")
+    return {"status": "confirmed" if ack else "confirmed_by_readback", "ack": ack,
+            "before_soc": before["soc"], "target_soc": target / 100, "after_soc": after["soc"],
+            "before_remaining_ah": before["remaining_capacity"], "after_remaining_ah": after["remaining_capacity"],
+            "full_capacity_ah": after["full_capacity"]}

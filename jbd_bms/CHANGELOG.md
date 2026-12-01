@@ -1,5 +1,8 @@
 # JBD BMS MQTT HA Addon - Changelog
 
+## [2.3.10]
+- Test opt-in SoC ±5 puncte pe banc, folosind comanda capturată și recitire SoC/capacitate.
+
 ## [2.3.9]
 - Identificare BMS/pachet și parametri System citiți la pornire, apoi la șase ore.
 - Restaurare OC2 la 180 A din HA, cu switch de armare temporară. Intervale live configurabile până la 1 s, parametri la 15 min și putere instantanee.

@@ -70,3 +70,7 @@ Restaurarea cere treapta 1 = 150 A și OC2 inițial = 175 A. O singură comandă
 ### Identificare acumulator și BMS
 
 Cu `read_parameters: true`, blocurile System se citesc la pornire și apoi la aproximativ 6 ore. Panoul MQTT arată modelul extras din codul BMS, seriile, codul de bare, datele de fabricație și câmpurile System validate. Câmpurile de text invalide și datele necompletate nu sunt publicate. Seriile sunt publicate către brokerul configurat; nu distribui loguri sau capturi cu identificatori dacă nu este necesar. Pragurile Performance rămân la 15 minute. SoC-ul live rămâne în cadrul rapid. Scrierea SoC nu este activată: capturile confirmă citirea SoC, nu registrul sau efectele scrierii.
+
+### Corecție SoC ±5 puncte (2.3.10, numai pe banc)
+
+Cu bateria izolată și `enable_bench_param_test: true`, armează switch-ul 60 s și apasă o singură dată butonul SoC +5 sau −5. Se citește SoC live și se scrie numai registrul capturat `2006–2008`; BMS recalculează capacitatea rămasă. Se recitesc SoC și Ah. Fără retry automat. Verifică logul `Corecție SoC`, inclusiv valorile înainte/după. Pentru revenire, armează din nou și folosește butonul invers; acesta operează față de SoC curent, deci nu garantează revenirea exactă la valoarea inițială. Nu folosi SoC ajustat ca dovadă a energiei reale. Dacă este neconfirmat verifică valorile BMS înainte de orice acțiune. MQTT trebuie protejat prin autentificare și ACL, inclusiv topicul de armare și comandă.
